@@ -17,13 +17,13 @@ blkid "$DEV" >/dev/null 2>&1 || mkfs.ext4 -m 0 -E lazy_itable_init=0,lazy_journa
 mkdir -p $DATA
 mountpoint -q $DATA || mount -o discard,defaults "$DEV" $DATA
 
-# 2. Packages and the bake user (uid 1000, in docker). Bakes run as: sudo -iu atlas
+# 2. Packages and the bake user (in docker; the image already has uid 1000). Bakes run as: sudo -iu atlas
 if ! command -v docker >/dev/null || ! command -v tmux >/dev/null; then
   apt-get update -q
   apt-get install -y -q docker.io git python3-venv python3-pip tmux curl
 fi
 command -v gcloud >/dev/null || snap install google-cloud-cli --classic
-id atlas >/dev/null 2>&1 || useradd -m -u 1000 -s /bin/bash -G docker atlas
+id atlas >/dev/null 2>&1 || useradd -m -s /bin/bash -G docker atlas
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv || { echo "no NVIDIA driver"; exit 1; }
 
 mkdir -p $MODELS $WORK/dem $WORK/recipes $WORK/jobs
@@ -113,7 +113,7 @@ docker pull -q "$IMAGE"
 %{ endif ~}
 
 # The packaged example recipes, on first boot
-[ -n "$(ls -A $WORK/recipes)" ] || docker run --rm -u 1000:1000 -v $WORK/recipes:/out --entrypoint sh "$IMAGE" -c 'cp -r /app/examples/recipes/. /out/'
+[ -n "$(ls -A $WORK/recipes)" ] || docker run --rm -u "$(id -u atlas):$(id -g atlas)" -v $WORK/recipes:/out --entrypoint sh "$IMAGE" -c 'cp -r /app/examples/recipes/. /out/'
 
 # `atlas <command>` runs argus-atlas against this VM's ComfyUI, with the data disk mounted at the usual /data paths.
 cat > /usr/local/bin/atlas <<EOF

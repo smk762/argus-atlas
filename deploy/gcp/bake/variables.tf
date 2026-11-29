@@ -22,7 +22,7 @@ variable "machine_type" {
 variable "boot_image" {
   description = "Ubuntu with the NVIDIA driver preinstalled. Check the family still exists: gcloud compute images list --project ubuntu-os-accelerator-images"
   type        = string
-  default     = "projects/ubuntu-os-accelerator-images/global/images/family/ubuntu-accelerator-2404-amd64-with-nvidia-570"
+  default     = "projects/ubuntu-os-accelerator-images/global/images/family/ubuntu-accelerator-2404-amd64-with-nvidia-580"
 }
 
 variable "torch_index" {

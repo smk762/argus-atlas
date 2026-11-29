@@ -9,6 +9,9 @@
 [![Python](https://img.shields.io/pypi/pyversions/argus-atlas.svg)](https://pypi.org/project/argus-atlas/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/smk762/argus-atlas/blob/main/LICENSE)
 [![CI](https://github.com/smk762/argus-atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/smk762/argus-atlas/actions/workflows/ci.yml)
+[![dragonhound.dev](https://img.shields.io/badge/dragonhound.dev-argus--atlas-1d5f74)](https://dragonhound.dev/packages/atlas/)
+[![Docs](https://img.shields.io/badge/docs-docs.dragonhound.dev-2a4a7a)](https://docs.dragonhound.dev/packages/atlas/)
+[![Live demo](https://img.shields.io/badge/live_demo-atlas.dragonhound.dev-8f6210)](https://atlas.dragonhound.dev/)
 
 Bake one georeferenced fantasy-map overlay from real terrain.
 
@@ -22,7 +25,7 @@ Cook Strait, New Zealand: the Marlborough Sounds on the left, Wellington and the
 
 **Docs:** [your first bake](https://github.com/smk762/argus-atlas/blob/main/docs/your-first-bake.md) on a GPU host · [styles](https://github.com/smk762/argus-atlas/blob/main/docs/styles.md) and the knobs that matter · [chunks, mosaics and place names](https://github.com/smk762/argus-atlas/blob/main/docs/chunks-and-mosaic.md) · [the alignment gate](https://github.com/smk762/argus-atlas/blob/main/docs/alignment-gate.md) · [relief and the z factor](https://github.com/smk762/argus-atlas/blob/main/docs/relief.md) · [data sources](https://github.com/smk762/argus-atlas/blob/main/docs/data-sources.md) · [CLI reference](https://github.com/smk762/argus-atlas/blob/main/docs/cli.md)
 
-Part of the [Argus suite](https://github.com/smk762?tab=repositories&q=argus).
+Part of the [Argus suite](https://dragonhound.dev/#suite).
 
 ## Why this exists
 

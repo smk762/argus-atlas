@@ -466,6 +466,20 @@ def blend_chunk(
     ), commands
 
 
+def is_bake_command(command: GdalCommand) -> bool:
+    """Whether *command* was recorded by a bake's blend or crop stage (not by controls, labels or seams).
+
+    Every blend command touches its ``.blend-*`` work dir or the ``fantasy_blend.tif`` part; the crop writes
+    the ``fantasy_chunk.tif`` part. A re-bake drops these before recording its own, as it does its timings.
+    """
+    parts = {f".{BLEND_TIF}.part", f".{CHUNK_TIF}.part"}
+    for arg in command.argv:
+        path = Path(arg)
+        if path.name in parts or path.parent.name.startswith(".blend-"):
+            return True
+    return False
+
+
 def crop_chunk(job_dir: Path, sidecar: JobSidecar) -> tuple[FileRef, GdalCommand]:
     """Cut the tile out of the aligned ``fantasy.tif`` (or its seam blend) and gate it against the tile's grid.
 

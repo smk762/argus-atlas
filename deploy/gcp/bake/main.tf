@@ -67,6 +67,14 @@ resource "google_storage_bucket_iam_member" "data_rw" {
   member = "serviceAccount:${google_service_account.bake.email}"
 }
 
+# `gcloud storage rsync` also needs storage.buckets.get, which the object roles leave out.
+resource "google_storage_bucket_iam_member" "bucket_get" {
+  for_each = toset([google_storage_bucket.models.name, google_storage_bucket.data.name])
+  bucket   = each.value
+  role     = "roles/storage.legacyBucketReader"
+  member   = "serviceAccount:${google_service_account.bake.email}"
+}
+
 resource "google_project_iam_member" "logs" {
   for_each = toset(["roles/logging.logWriter", "roles/monitoring.metricWriter"])
   project  = var.project_id
@@ -165,5 +173,10 @@ resource "google_compute_instance" "bake" {
     })
   }
 
-  depends_on = [google_storage_bucket_iam_member.models_read, google_storage_bucket_iam_member.data_rw]
+  # A new image in the family must not recreate the VM; `terraform apply -replace=google_compute_instance.bake` picks it up.
+  lifecycle {
+    ignore_changes = [boot_disk[0].initialize_params[0].image]
+  }
+
+  depends_on = [google_storage_bucket_iam_member.models_read, google_storage_bucket_iam_member.data_rw, google_storage_bucket_iam_member.bucket_get]
 }

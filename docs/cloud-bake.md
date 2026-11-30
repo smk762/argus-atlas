@@ -104,7 +104,8 @@ cd ../budget-guard && terraform destroy
 | Symptom | Cause | Fix |
 |---|---|---|
 | `apply` fails: `… API has not been used in project …` | An API was enabled a moment ago, or one of the two bootstrap APIs is missing | Wait a minute and apply again; run the bootstrap loop above |
-| `apply` fails: `ZONE_RESOURCE_POOL_EXHAUSTED` or `Quota 'PREEMPTIBLE_NVIDIA_L4_GPUS' exceeded` | No spot L4 capacity in that zone, or no quota | Try another zone in the region (`zone = …`), or another region where you have quota |
+| `apply` or `make up` fails: `ZONE_RESOURCE_POOL_EXHAUSTED` / `STOCKOUT` | Google has no free L4 in that zone; spot runs out first, and at busy times on-demand does too, across regions | Retry later; `spot = false` for on-demand; another zone or region (new projects get one L4 of quota in most regions). Set `bucket_location` to the old region first, so moving the VM doesn't recreate the buckets. A zone move recreates the data disk; everything on it comes back from the buckets |
+| `apply` fails: `Quota '…NVIDIA_L4_GPUS' exceeded` | No L4 quota in that region | Request it (see *Before you start*) |
 | `make log` shows `no NVIDIA driver` | The boot image family changed | `gcloud compute images list --project ubuntu-os-accelerator-images`, then set `boot_image` |
 | The guard log shows `HttpError 403 … billingInfo` | The function can't read billing on a project | Every guarded project must be in `guarded_project_ids` (the module grants Browser plus Project Billing Manager there) |
 | `doctor`: ComfyUI unreachable | ComfyUI still installing, or crashed | `make ssh`, then `systemctl status comfyui` and `journalctl -u comfyui` |

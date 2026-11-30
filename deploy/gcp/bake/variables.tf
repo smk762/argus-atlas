@@ -8,6 +8,12 @@ variable "region" {
   default     = "us-central1"
 }
 
+variable "bucket_location" {
+  description = "Bucket location; defaults to region. Set it when moving the VM to another region so the buckets (and your weights) stay."
+  type        = string
+  default     = null
+}
+
 variable "zone" {
   type    = string
   default = "us-central1-a"
@@ -17,6 +23,12 @@ variable "machine_type" {
   description = "g2-standard-8 = 1x L4 24 GB, 8 vCPU, 32 GB RAM. g2-standard-4 (16 GB RAM) is tight for SDXL plus GDAL."
   type        = string
   default     = "g2-standard-8"
+}
+
+variable "spot" {
+  description = "Spot VMs cost a fraction of on-demand but can be preempted, and a region can run out of them; false = on-demand, still stopped by max_run_hours."
+  type        = bool
+  default     = true
 }
 
 variable "boot_image" {

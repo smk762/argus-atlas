@@ -22,6 +22,11 @@ provider "google" {
   zone    = var.zone
 }
 
+locals {
+  # Buckets stay put when the VM moves region (a bucket can't change location without being recreated).
+  bucket_location = coalesce(var.bucket_location, var.region)
+}
+
 resource "google_project_service" "apis" {
   for_each           = toset(["compute.googleapis.com", "storage.googleapis.com", "iap.googleapis.com", "oslogin.googleapis.com", "iam.googleapis.com"])
   service            = each.value
@@ -32,7 +37,7 @@ resource "google_project_service" "apis" {
 
 resource "google_storage_bucket" "models" {
   name                        = "${var.project_id}-atlas-models"
-  location                    = var.region
+  location                    = local.bucket_location
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
   force_destroy               = var.force_destroy_buckets
@@ -42,7 +47,7 @@ resource "google_storage_bucket" "models" {
 # atlas/{jobs,dem,recipes}/: everything a bake reads or writes, mirrored from the VM's data disk
 resource "google_storage_bucket" "data" {
   name                        = "${var.project_id}-atlas-data"
-  location                    = var.region
+  location                    = local.bucket_location
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
   force_destroy               = var.force_destroy_buckets
@@ -143,8 +148,8 @@ resource "google_compute_instance" "bake" {
   }
 
   scheduling {
-    provisioning_model          = "SPOT"
-    preemptible                 = true
+    provisioning_model          = var.spot ? "SPOT" : "STANDARD"
+    preemptible                 = var.spot
     automatic_restart           = false
     on_host_maintenance         = "TERMINATE"
     instance_termination_action = "STOP" # keep the disks on preemption

@@ -184,6 +184,7 @@ resource "google_compute_instance" "bake" {
       torch_index   = var.torch_index
       compat_links  = var.compat_links
       publish_r2    = var.publish_r2
+      push_exclude  = var.push_exclude
     })
   }
 

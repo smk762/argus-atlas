@@ -36,7 +36,7 @@ if [ -L "${link}" ] || [ ! -e "${link}" ]; then ln -sfn "${target}" "${link}"; e
 
 # 3. Weights (read-only bucket, ComfyUI layout: checkpoints/, controlnet/, loras/, ...) and earlier work
 gcloud storage rsync -r gs://${models_bucket} $MODELS
-sudo -u atlas gcloud storage rsync -r gs://${data_bucket}/atlas $WORK || true # first boot: nothing there yet
+sudo -u atlas gcloud storage rsync -r%{ if push_exclude != "" } --exclude '${push_exclude}'%{ endif } gs://${data_bucket}/atlas $WORK || true # first boot: nothing there yet
 
 # 4. ComfyUI on the data disk, in its own venv
 [ -d $COMFY/.git ] || git clone -q https://github.com/Comfy-Org/ComfyUI $COMFY
@@ -75,7 +75,7 @@ EOF
 # 5. Push work every 10 min (the shutdown-script metadata makes a last, time-boxed push)
 cat > /usr/local/bin/atlas-push <<EOF
 #!/usr/bin/env bash
-exec gcloud storage rsync -r $WORK gs://${data_bucket}/atlas
+exec gcloud storage rsync -r%{ if push_exclude != "" } --exclude '${push_exclude}'%{ endif } $WORK gs://${data_bucket}/atlas
 EOF
 chmod +x /usr/local/bin/atlas-push
 cat > /etc/systemd/system/atlas-push.service <<'EOF'
@@ -154,3 +154,10 @@ chmod +x /usr/local/bin/atlas
 
 for _ in $(seq 60); do curl -sf -m 2 http://127.0.0.1:8188/system_stats >/dev/null && break; sleep 5; done
 echo "== ready $(date -Is): image $IMAGE, ComfyUI $(curl -sf http://127.0.0.1:8188/system_stats | head -c 160)"
+
+# Optional: $WORK/on-ready.sh (e.g. a bake queue) runs as atlas after every boot, detached, once per boot.
+if [ -f $WORK/on-ready.sh ] && ! systemctl is-active -q atlas-on-ready; then
+  systemctl reset-failed atlas-on-ready 2>/dev/null || true
+  systemd-run --unit=atlas-on-ready --uid=atlas --gid=atlas --setenv=HOME=/home/atlas --working-directory=$WORK \
+    /bin/bash $WORK/on-ready.sh && echo "== on-ready started"
+fi

@@ -92,6 +92,12 @@ variable "publish_r2" {
   default = null
 }
 
+variable "push_exclude" {
+  description = "Regex of paths under /mnt/data/atlas to leave out of the GCS sync (both ways), e.g. \"^jobs/big-run/\" for work published elsewhere."
+  type        = string
+  default     = ""
+}
+
 variable "force_destroy_buckets" {
   description = "Let `terraform destroy` delete non-empty buckets. Set true only after pulling the maps home."
   type        = bool

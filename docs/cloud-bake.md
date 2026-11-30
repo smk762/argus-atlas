@@ -14,6 +14,8 @@ No GPU of your own, or a block too big to tie yours up for? [`deploy/gcp`](https
 
 You pay for the VM while it runs, the disks (about 250 GB of `pd-balanced`) while they exist, the buckets, and the download when you pull jobs home. A 1024 px chunk is around 21 MB. Prices change, so check [GPU pricing](https://cloud.google.com/compute/gpus-pricing) for spot `g2-standard-8` in your region. Then multiply by your own seconds per chunk, which `chunk` prints as stage timings.
 
+For scale, one measured run of 60 chunks (1024 px, margin 128, two styles, with SDXL and ControlNet union) on an on-demand L4 took a median of 59 s per chunk from start to tiles. The diffusion step was 47 s of that. The whole run took 67 minutes, or 86 minutes of VM time including boot, labels and publishing. An RTX 3090 baking the same chunks took a median of 36 s, so expect an L4 to take roughly 1.6 times as long.
+
 ## Before you start
 
 1. **A billing account and two projects.** Use one project for the budget guard and one for the bake box. Project IDs show up in bucket names, so keep them neutral.

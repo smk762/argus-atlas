@@ -40,9 +40,10 @@ sudo -u atlas gcloud storage rsync -r gs://${data_bucket}/atlas $WORK || true # 
 
 # 4. ComfyUI on the data disk, in its own venv
 [ -d $COMFY/.git ] || git clone -q https://github.com/Comfy-Org/ComfyUI $COMFY
-git -C $COMFY fetch -q --tags origin
-git -C $COMFY checkout -q "${comfyui_ref}"
-git -C $COMFY pull -q --ff-only 2>/dev/null || true # no-op on a tag or commit
+GIT="git -c safe.directory=$COMFY -C $COMFY" # root updates a tree owned by atlas (chowned below) on later boots
+$GIT fetch -q --tags origin
+$GIT checkout -q "${comfyui_ref}"
+$GIT pull -q --ff-only 2>/dev/null || true # no-op on a tag or commit
 [ -x $VENV/bin/python ] || { python3 -m venv $VENV; $VENV/bin/pip install -q torch torchvision torchaudio --index-url ${torch_index}; }
 $VENV/bin/pip install -q -r $COMFY/requirements.txt
 chown -R atlas:atlas $COMFY $VENV

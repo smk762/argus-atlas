@@ -78,6 +78,20 @@ variable "compat_links" {
   default     = {}
 }
 
+variable "publish_r2" {
+  description = <<-EOT
+    Optional: publish finished jobs to a Cloudflare R2 bucket with `make publish` (copy only, never deletes).
+    token_secret is a Secret Manager secret in this project holding a Cloudflare API token value scoped to
+    that bucket (R2 > Manage API tokens, Object Read & Write). The VM derives the S3 key pair from it per run.
+  EOT
+  type = object({
+    account_id   = string
+    bucket       = string
+    token_secret = string
+  })
+  default = null
+}
+
 variable "force_destroy_buckets" {
   description = "Let `terraform destroy` delete non-empty buckets. Set true only after pulling the maps home."
   type        = bool

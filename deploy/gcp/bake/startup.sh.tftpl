@@ -95,6 +95,31 @@ OnUnitActiveSec=10min
 WantedBy=timers.target
 EOF
 
+%{ if publish_r2 != null ~}
+# 5b. `atlas-publish [jobs-subdir] [prefix]`: copy finished jobs to R2. Copy only: the bucket is the master copy.
+# The token is read from Secret Manager on each run and the S3 pair derived from it
+# (key id = the token's id, secret = sha256 of the token), so no key is stored on the VM.
+command -v rclone >/dev/null || apt-get install -y -q rclone
+cat > /usr/local/bin/atlas-publish <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+SRC="$${1:-}"
+PREFIX="$${2:-$SRC}"
+TOKEN=$(gcloud secrets versions access latest --secret=${publish_r2.token_secret})
+KEY_ID=$(curl -sf -H "Authorization: Bearer $TOKEN" https://api.cloudflare.com/client/v4/user/tokens/verify \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["result"]["id"])')
+export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare \
+  RCLONE_CONFIG_R2_ENDPOINT=https://${publish_r2.account_id}.r2.cloudflarestorage.com \
+  RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true RCLONE_CONFIG_R2_NO_HEAD=true \
+  RCLONE_CONFIG_R2_ACCESS_KEY_ID="$KEY_ID" \
+  RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$(printf %s "$TOKEN" | sha256sum | cut -d' ' -f1)"
+unset TOKEN
+exec rclone copy "/mnt/data/atlas/jobs/$SRC" "r2:${publish_r2.bucket}/$PREFIX" \
+  --transfers 16 --checkers 16 --fast-list --stats 30s --stats-one-line -v
+EOF
+chmod +x /usr/local/bin/atlas-publish
+%{ endif ~}
+
 systemctl daemon-reload
 systemctl enable --now comfyui.service atlas-push.timer
 

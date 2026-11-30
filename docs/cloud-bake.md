@@ -92,6 +92,22 @@ make pull DEST=./jobs     # gs://<data bucket>/atlas/jobs → here
 make down                 # stopped: you pay only for disks and buckets
 ```
 
+### Optional: publish to Cloudflare R2
+
+If the maps should live somewhere with free egress once the credit is gone, keep the master copy in an R2 bucket and treat the GCS data bucket as scratch:
+
+1. Create the bucket, then an R2 API token (**R2 → Manage API tokens**, *Object Read & Write*, restricted to that bucket).
+2. Store the token *value* in Secret Manager in the bake project (`gcloud secrets create <name> --data-file=-`).
+3. Set `publish_r2 = { account_id = "…", bucket = "…", token_secret = "<name>" }` and apply. The VM reads the token on each run and derives the S3 key pair from it (key ID = the token's ID, secret = its SHA-256), so no key is stored on the disk.
+
+```bash
+make publish                                    # every job → r2://<bucket>/
+make publish SRC=antique                        # one style
+make publish SRC=antique PREFIX=trial/antique   # elsewhere in the bucket, e.g. to compare before replacing
+```
+
+`publish` copies and never deletes, so a VM can't prune the master. To pull to a machine at home, use the same key pair in an `rclone` remote (`provider = Cloudflare`). With rclone older than about 1.64, also set `no_head = true`: R2 rejects the versioned `HEAD` those versions send after each upload.
+
 When you're finished, or a week before the credit runs out:
 
 ```bash

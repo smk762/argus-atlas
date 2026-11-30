@@ -28,7 +28,7 @@ locals {
 }
 
 resource "google_project_service" "apis" {
-  for_each           = toset(["compute.googleapis.com", "storage.googleapis.com", "iap.googleapis.com", "oslogin.googleapis.com", "iam.googleapis.com"])
+  for_each           = toset(concat(["compute.googleapis.com", "storage.googleapis.com", "iap.googleapis.com", "oslogin.googleapis.com", "iam.googleapis.com"], var.publish_r2 == null ? [] : ["secretmanager.googleapis.com"]))
   service            = each.value
   disable_on_destroy = false
 }
@@ -78,6 +78,14 @@ resource "google_storage_bucket_iam_member" "bucket_get" {
   bucket   = each.value
   role     = "roles/storage.legacyBucketReader"
   member   = "serviceAccount:${google_service_account.bake.email}"
+}
+
+# Publishing to R2 (optional): the VM may read the one secret holding the Cloudflare token.
+resource "google_secret_manager_secret_iam_member" "r2_token" {
+  count     = var.publish_r2 == null ? 0 : 1
+  secret_id = var.publish_r2.token_secret
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.bake.email}"
 }
 
 resource "google_project_iam_member" "logs" {
@@ -175,6 +183,7 @@ resource "google_compute_instance" "bake" {
       atlas_build   = var.atlas_build_ref
       torch_index   = var.torch_index
       compat_links  = var.compat_links
+      publish_r2    = var.publish_r2
     })
   }
 

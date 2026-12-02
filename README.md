@@ -9,20 +9,36 @@
 [![Python](https://img.shields.io/pypi/pyversions/argus-atlas.svg)](https://pypi.org/project/argus-atlas/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/smk762/argus-atlas/blob/main/LICENSE)
 [![CI](https://github.com/smk762/argus-atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/smk762/argus-atlas/actions/workflows/ci.yml)
+[![dragonhound.dev](https://img.shields.io/badge/dragonhound.dev-argus--atlas-1d5f74)](https://dragonhound.dev/packages/atlas/)
+[![Docs](https://img.shields.io/badge/docs-docs.dragonhound.dev-2a4a7a)](https://docs.dragonhound.dev/packages/atlas/)
+[![Live demo](https://img.shields.io/badge/live_demo-atlas.dragonhound.dev-8f6210)](https://atlas.dragonhound.dev/)
 
 Bake one georeferenced fantasy-map overlay from real terrain.
 
 `argus-atlas` warps a DEM into hillshade, slope, and land-mask control rasters with GDAL, restyles them through a diffusion backend with a cartography LoRA, stamps the painted pixels back onto the original geotransform, and cuts a PMTiles archive you can drape on a real map.
 
-![Cook Strait, New Zealand, baked as a block of z10 chunks in two styles: antique (top) and tolkien (bottom)](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/hero-cook-strait.jpg)
+![Tolkien: Wellington Harbour, the Hutt Valley and Lake Wairarapa, preset tolkien at denoise 0.7](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-tolkien.jpg)
 
-Cook Strait, New Zealand: the Marlborough Sounds on the left, Wellington and the Wairarapa on the right, as the [Realms demo](https://realms.dragonhound.dev) shows it. Each style is a block of 1024 px z10 chunks (`argus-atlas chunks`, 128 px seam margin, native zoom 12, 38 m/px) from Copernicus GLO-30 and OpenStreetMap layers, mosaicked into one tile set (`argus-atlas mosaic`). Juggernaut XL, no LoRA, 30 steps, cfg 6: preset `antique` at denoise 0.6 (top) and `tolkien` at 0.7 (bottom), seeds derived from each recipe and tile. Every chunk passed the alignment gate twice, once for its canvas and once for its crop, so coastlines run on across the seams and sit on the real ones when the layer is draped over a basemap.
+<details>
+<summary>The hillshade it was painted over, and six more styles on the same frame</summary>
+
+![Before: the Copernicus GLO-30 hillshade under the same frame](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-hillshade.jpg)
+![Antique: preset antique at denoise 0.6](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-antique.jpg)
+![Imhof: preset imhof at denoise 0.7](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-imhof.jpg)
+![Watercolor: preset watercolor at denoise 0.7](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-watercolor.jpg)
+![Pixel: preset pixel at denoise 0.7](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-pixel.jpg)
+![Minecraft: preset minecraft at denoise 0.85](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-minecraft.jpg)
+![Cyberpunk: preset cyberpunk at denoise 0.7](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-cyberpunk.jpg)
+
+</details>
+
+Wellington and the Wairarapa, cut from the Cook Strait block the [Realms demo](https://realms.dragonhound.dev) shows. Each style is a block of 1024 px z10 chunks (`argus-atlas chunks`, 128 px seam margin, native zoom 12, 38 m/px) from Copernicus GLO-30 and OpenStreetMap layers, mosaicked into one tile set (`argus-atlas mosaic`); this frame is the z12 tiles scaled to 1600 px. Juggernaut XL, no LoRA, 30 steps, cfg 6, seeds derived from each recipe and tile. The hillshade is GLO-30 rendered over the same frame the way `argus-atlas controls` does it (azimuth 315, altitude 45, z-factor 1.33 for the latitude). Every chunk passed the alignment gate twice, once for its canvas and once for its crop, so coastlines run on across the seams and sit on the real ones when the layer is draped over a basemap.
 
 **Status:** 0.x, pre-1.0: the CLI and `job.json` may still change between minor versions. Real AOIs pass the alignment gate, from single canvases (Lake Garda, October 2026) to blocks of seam-aware chunks (Cook Strait).
 
 **Docs:** [your first bake](https://github.com/smk762/argus-atlas/blob/main/docs/your-first-bake.md) on a GPU host · [styles](https://github.com/smk762/argus-atlas/blob/main/docs/styles.md) and the knobs that matter · [chunks, mosaics and place names](https://github.com/smk762/argus-atlas/blob/main/docs/chunks-and-mosaic.md) · [the alignment gate](https://github.com/smk762/argus-atlas/blob/main/docs/alignment-gate.md) · [relief and the z factor](https://github.com/smk762/argus-atlas/blob/main/docs/relief.md) · [data sources](https://github.com/smk762/argus-atlas/blob/main/docs/data-sources.md) · [CLI reference](https://github.com/smk762/argus-atlas/blob/main/docs/cli.md)
 
-Part of the [Argus suite](https://github.com/smk762?tab=repositories&q=argus).
+Part of the [Argus suite](https://dragonhound.dev/#suite).
 
 ## Why this exists
 

@@ -78,13 +78,14 @@ dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff==0.15.16", "httpx>=0.27", "h
 argus-atlas = "argus_atlas.cli:app"
 
 [project.urls]
+Homepage = "https://dragonhound.dev/packages/atlas/"
+Documentation = "https://docs.dragonhound.dev/packages/atlas/"
+Demo = "https://atlas.dragonhound.dev/"
 Repository = "https://github.com/smk762/argus-atlas"
-Homepage = "https://github.com/smk762/argus-atlas#readme"
 Issues = "https://github.com/smk762/argus-atlas/issues"
 Changelog = "https://github.com/smk762/argus-atlas/blob/main/CHANGELOG.md"
-Demo = "https://github.com/smk762/argus-atlas#live-demo"
 "ComfyUI workflow" = "https://github.com/smk762/argus-atlas/blob/main/src/argus_atlas/templates/comfyui_sdxl_img2img_control.json"
-"Argus suite" = "https://github.com/smk762?tab=repositories&q=argus"
+"Argus suite" = "https://dragonhound.dev/#suite"
 
 [tool.hatch.version]
 source = "vcs"

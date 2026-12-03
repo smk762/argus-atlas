@@ -214,8 +214,13 @@
     const vis = $("show-labels").checked ? "visible" : "none";
     for (const id of [LABELS, LABEL_DOTS]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
     const base = $("show-basemap-labels").checked ? "visible" : "none";
+    // While atlas names are shown, the basemap's own place names would print every town twice:
+    // hide those, and leave the checkbox to govern the rest (road shields, water and park names).
+    const atlasNames = map.getLayer(LABELS) && vis === "visible";
     for (const l of map.getStyle().layers) {
-      if (l.type === "symbol" && !l.id.startsWith("atlas-")) map.setLayoutProperty(l.id, "visibility", base);
+      if (l.type !== "symbol" || l.id.startsWith("atlas-")) continue;
+      const dup = atlasNames && l["source-layer"] === "place";
+      map.setLayoutProperty(l.id, "visibility", dup ? "none" : base);
     }
   }
 

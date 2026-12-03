@@ -376,6 +376,12 @@ def test_compose_never_runs_as_root_on_the_mounts() -> None:
     assert services["test"]["environment"]["PYTHONDONTWRITEBYTECODE"] == "1"
 
 
+def test_compose_turns_each_opt_in_flag_on_only_by_its_own_variable() -> None:
+    env = _compose()["services"]["serve"]["environment"]
+    for flag in ("ATLAS_ALLOW_BAKE", "ATLAS_ALLOW_OSM", "ATLAS_ALLOW_DELETE"):
+        assert env[flag] == f"${{{flag}:-}}", (flag, env[flag])  # no fallback to DEVMODE or any other variable
+
+
 # --- Release candidates never move :latest -----------------------------------------------------------------------
 
 

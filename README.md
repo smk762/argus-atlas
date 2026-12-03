@@ -197,7 +197,8 @@ argus-atlas tiles ./jobs/aoi-1 --out ./jobs/aoi-1/fantasy.pmtiles
 # Print the sidecar: geotransform, canvas, hashes, GDAL argv, bake params.
 argus-atlas inspect ./jobs/aoi-1
 
-# Thin HTTP wrapper for argus-studio. --host defaults to 0.0.0.0;
+# Thin HTTP wrapper for argus-studio. --host defaults to 0.0.0.0 (what the
+# container needs); on a bare host pass --host 127.0.0.1 as here.
 # --allow-bake overrides ATLAS_ALLOW_BAKE for this process.
 argus-atlas serve --host 127.0.0.1 --port 8105 --cors
 
@@ -331,6 +332,8 @@ Progress events on the bake stream, in order: `controls`, `generate`, `georefere
 | `ATLAS_MODELS_DIR` | `/data/models` | Checkpoints and LoRAs, read-only, SHA256 recorded per job |
 | `ATLAS_WORKFLOW` | packaged template | API-format ComfyUI graph with `$placeholders` |
 | `ATLAS_CORS_ORIGINS` | `http://localhost:3000` | Browser origins |
+
+**The `ATLAS_ALLOW_*` flags switch features on; they do not authenticate callers.** The API has no token check, so with `ATLAS_ALLOW_BAKE`, `ATLAS_ALLOW_OSM` or `ATLAS_ALLOW_DELETE` set, anyone who can reach the port can spend GPU time, query Overpass or delete jobs. Set them only where the port is reachable from a trusted network: compose publishes it on `127.0.0.1` (`ATLAS_BIND`), and a bare `argus-atlas serve` should get `--host 127.0.0.1` unless something in front of it controls access.
 
 ## Install
 

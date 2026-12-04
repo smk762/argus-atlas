@@ -3,7 +3,8 @@
 GDAL is a system dependency. Tests that shell out to it are marked
 ``requires_gdal`` and *skip* when ``gdalinfo`` is absent — unless
 ``ATLAS_TEST_REQUIRE_GDAL=1`` (set in CI), in which case they run and fail
-loudly, so a CI runner that lost its gdal-bin can't silently pass.
+loudly, so a CI runner that lost its gdal-bin can't silently pass. CI has no GPU and no ComfyUI: bakes paint
+with ``tests/fakebackend.py``'s ``FakeBackend``.
 """
 
 from __future__ import annotations

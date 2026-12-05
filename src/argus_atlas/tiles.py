@@ -11,6 +11,10 @@ the raster, so no tile lies outside the AOI. The directory is then packed with
 the Python ``pmtiles`` library (the ``tiles`` extra). The Go ``pmtiles`` CLI
 cannot pack a directory (it converts MBTiles), so the library is the packer in
 the image; :func:`packer_status` reports both for ``doctor``.
+
+A chunk tiles only its crop: its zoom range is ``(z, native)``, it tiles ``fantasy_chunk.tif`` against
+``chunk.inner`` and drops gdal2tiles' sub-half-pixel edge slivers (:data:`CHUNK_SLIVER_PX`); its margin only
+conditions the model. A non-chunk job keeps the strict outside-the-canvas :class:`TilesError`.
 """
 
 from __future__ import annotations

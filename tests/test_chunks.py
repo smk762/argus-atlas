@@ -28,7 +28,7 @@ from argus_atlas.hashing import sha256_file
 from argus_atlas.jobs import copy_job, load_sidecar, save_sidecar
 from argus_atlas.mercator import mercator_to_bbox, resolution_at_zoom, tile_bounds
 from argus_atlas.metadata import read_png_payload
-from argus_atlas.models import AtlasError, BakeParams, ChunkRecord, Recipe
+from argus_atlas.models import AtlasError, BakeParams, ChunkRecord, GdalCommand, Recipe
 from argus_atlas.recipes import recipe_params, recipe_record
 from argus_atlas.tiles import NotTileableError, TilesError, tile_job
 from tests.conftest import requires_gdal
@@ -262,6 +262,41 @@ def test_a_bake_outside_the_recipe_is_not_its_chunk(dem: Path, tmp_path: Path, m
     assert c.chunk is not None and [n.tile for n in c.chunk.neighbours] == [B]
 
 
+def test_blend_and_crop_commands_are_told_apart_from_the_controls() -> None:
+    from argus_atlas.chunks import is_bake_command
+
+    job = Path("/jobs/j")
+    assert is_bake_command(
+        GdalCommand(tool="gdal_translate", argv=["gdal_translate", "x", str(job / f".{CHUNK_TIF}.part")])
+    )
+    assert is_bake_command(
+        GdalCommand(tool="gdal_calc", argv=["gdal_calc", "--outfile", str(job / ".blend-ab12/kept.tif")])
+    )
+    assert is_bake_command(
+        GdalCommand(tool="gdal_translate", argv=["gdal_translate", str(job / ".fantasy_blend.tif.part")])
+    )
+    for argv in (["gdalwarp", str(job / "dem_warped.tif")], ["gdal_translate", str(job / "seam_init.tif"), "x.png"]):
+        assert not is_bake_command(GdalCommand(tool=argv[0], argv=argv))
+
+
+@requires_gdal
+def test_a_rebake_replaces_the_blend_and_crop_commands(dem: Path, tmp_path: Path, models_dir: Path) -> None:
+    _chunk(dem, tmp_path, A, models_dir)
+    b = _chunk(dem, tmp_path, B, models_dir)
+    assert b.chunk is not None and b.chunk.blend is not None
+    job_dir = tmp_path / b.job_id
+
+    def crops(commands: list[GdalCommand]) -> int:
+        return sum(1 for c in commands if "-srcwin" in c.argv)
+
+    assert crops(b.commands) == 1
+    for seed in (2, 3):
+        again = run_bake(job_dir, recipe_params(RECIPE.recipe, seed=seed), FakeBackend(), models_root=models_dir)
+        assert crops(again.commands) == 1, "one crop: the tile on disk, not every bake's"
+        assert len(again.commands) == len(b.commands), "the blend/crop commands replace the last bake's"
+    assert load_sidecar(job_dir).commands == again.commands
+
+
 @requires_gdal
 def test_a_failed_rebake_keeps_the_published_chunk(dem: Path, tmp_path: Path, models_dir: Path) -> None:
     a = _chunk(dem, tmp_path, A, models_dir)
@@ -403,19 +438,6 @@ def test_blend_closes_the_seam_and_keeps_the_painted_canvas(dem: Path, tmp_path:
         subprocess.run(["gdalinfo", "-json", str(job_dir / CHUNK_TIF)], capture_output=True, text=True).stdout
     )["bands"]
     assert [band["colorInterpretation"] for band in bands] == ["Red", "Green", "Blue"], "mosaics with plain crops"
-
-
-@requires_gdal
-def test_a_rebake_records_only_its_own_blend_and_crop_commands(dem: Path, tmp_path: Path, models_dir: Path) -> None:
-    # Re-baking a chunk (POST /bake/stream on the same job) used to append its blend and crop commands to the last
-    # bake's, so job.json described steps for images that no longer exist (audit pack-argus-atlas-bd98b9bbfd).
-    _chunk(dem, tmp_path, A, models_dir)
-    b = _chunk(dem, tmp_path, B, models_dir)
-    assert b.chunk is not None and b.chunk.blend is not None and b.bake is not None
-    job_dir = tmp_path / b.job_id
-    again = run_bake(job_dir, b.bake.params, FakeBackend(), models_root=models_dir)
-    assert len(again.commands) == len(b.commands)
-    assert [c.tool for c in again.commands] == [c.tool for c in b.commands]
 
 
 @requires_gdal

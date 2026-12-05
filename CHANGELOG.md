@@ -6,6 +6,10 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 ### Changed
 
+- **`DEVMODE` no longer turns on job deletion.** `compose.yaml` set `ATLAS_ALLOW_DELETE` from `DEVMODE` when it was unset, so a stack in dev mode for any other reason also opened `POST /purge` and `POST /purge/{id}`. Only `ATLAS_ALLOW_DELETE=1` enables them now. **Behaviour change:** a `.env` that relied on `DEVMODE` for purge must set `ATLAS_ALLOW_DELETE=1`.
+- README: the `ATLAS_ALLOW_*` flags enable features and do not authenticate callers; keep the port on a trusted network (compose binds `127.0.0.1`; pass `--host 127.0.0.1` to a bare `serve`).
+- `compose.yaml`: `serve` sets `ARGUS_PEER=atlas`, so `GET /health` reports the peer its `argus.peer` label names (it was `null`).
+- **README hero: Wellington at zoom 12, in every style.** The two-style Cook Strait strip (too small to read at that scale) is replaced by one frame of Wellington and the Wairarapa cut from the z12 tiles, `tolkien` shown first and the GLO-30 hillshade plus the six other styles in a collapsed block (`docs/img/wellington-*.jpg`). The docs handbook renders the group as a before/after slider with a style picker.
 - **argus-cortex 0.14 → 0.16**, pinned `>=0.16,<0.17`. `ARGUS_GPU_BROKER_URL` (and `ARGUS_GPU_BROKER_TOKEN`) is all the GPU broker needs: cortex selects the broker from the URL alone and finds `gpu-tenant.yaml` in the working directory or at `/app/gpu-tenant.yaml`, where the image ships it. Compose, `.env.example` and the README drop `ARGUS_GPU_COORDINATOR`, `ARGUS_GPU_TENANT` and `ARGUS_GPU_TENANT_MANIFEST`. **Behaviour change:** a host that set `ARGUS_GPU_BROKER_URL` without `ARGUS_GPU_COORDINATOR` now leases from the broker; set `ARGUS_GPU_COORDINATOR=none` to keep baking ungated. `.env.example` no longer lists `ARGUS_GPU_BROKER_FALLBACK` (it still works).
 
 ### Added
@@ -14,6 +18,7 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 - **The ComfyUI URL has a suite-wide name.** `COMFYUI_BASE_URL` still wins; unset or empty, atlas reads `ARGUS_COMFYUI_URL`, then the default (`argus_cortex.peers`). **Behaviour change:** a value that is not an absolute `http(s)` URL (no scheme, a query string) is now refused with a message naming the variable, where it used to fail at the first request; `off` means no ComfyUI.
 - **Suite settings file.** `ARGUS_GPU_BROKER_URL`, `ARGUS_GPU_BROKER_TOKEN` and `ARGUS_COMFYUI_URL` can live in `~/.config/argus/suite.env` (mode 600) instead of `.env`; the environment still wins. `compose.suite.yaml` mounts it read-only at `/etc/argus/suite.env` (opt-in with `COMPOSE_FILE`, since compose cannot make a bind mount optional).
 - The `serve` container carries the discovery labels `argus.peer: atlas`, `argus.service: argus-atlas`, `argus.health: /health` and `argus.port: "8105"`, which argus-iris's agents read.
+- `compose.yaml` marks the one-shot `atlas` CLI and the `test` container as not suite peers (`# nosemgrep: service-peer-label`), for argus-ci's `service-peer-label` rule.
 - **`argus-atlas serve` registers with the GPU broker at startup** (`gpu.keep_registered`, in the app's lifespan), re-registers every five minutes and signs off at shutdown, so argus-iris knows the tenant before its first bake. It never blocks startup: a down broker or an unusable `ARGUS_GPU_*` environment is logged and left to `doctor` and the bake. The CLI still registers with its first lease.
 
 ### Fixed

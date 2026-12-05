@@ -14,6 +14,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,6 +30,7 @@ jobs:
 
   test-install:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: build
     strategy:
       matrix:
@@ -49,6 +51,7 @@ jobs:
 
   publish-testpypi:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: test-install
     environment: testpypi
     steps:
@@ -62,6 +65,7 @@ jobs:
 
   publish-pypi:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Ordered *after* the TestPyPI rehearsal so its outcome is visible first, but
     # deliberately not gated on it. A TestPyPI-only fault — a missing trusted
     # publisher, an index outage — must not silently withhold the real release:
@@ -83,6 +87,7 @@ jobs:
 
   publish-image:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: test-install
     permissions:
       contents: read
@@ -145,6 +150,7 @@ jobs:
     # The GitHub Release is the last step, so it only appears once the version is
     # actually on PyPI. Its notes are this version's CHANGELOG.md section.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: publish-pypi
     permissions:
       contents: write

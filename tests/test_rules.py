@@ -1,6 +1,6 @@
-"""The must-nevers in CLAUDE.md that no behavioural test elsewhere covers (#55).
+"""The must-nevers in INVARIANTS.md that no behavioural test elsewhere covers (#55).
 
-Each test names the rule it checks; CLAUDE.md's "Must never happen" table points here. They read the repo
+Each test names the rule it checks; INVARIANTS.md's table points here. They read the repo
 (pyproject, uv.lock, compose, Dockerfile, docs, workflows) or the app's routes, so a change that breaks a rule fails
 CI instead of relying on someone to remember the prose.
 """

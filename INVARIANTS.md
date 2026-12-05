@@ -1,0 +1,33 @@
+# INVARIANTS.md — argus-atlas
+
+What must never happen in argus-atlas, and the check that fails when it does: a failing test names its row.
+[CLAUDE.md](CLAUDE.md) keeps only what no check catches. A rule about code shape (a banned import or API) can go in
+argus-ci's suite-rules catalogue (smk762/argus-ci#16) instead of a test here.
+
+| Never | Enforced by |
+|---|---|
+| The model's output defines the geotransform, or a `fantasy.tif` exists before `verify_alignment` passes | `test_georef::test_one_pixel_off_fails_gate_without_geotiff`, `test_bake::test_off_by_one_fails_gate_keeps_png_records_failure` |
+| `argus_atlas.addressing` (imported by argus-realms' deterministic rules) loading a network client, GDAL or the bake stack | `test_addressing::test_addressing_imports_no_network_client_gdal_or_bake_stack` |
+| Tiles above native zoom | `test_cli::test_controls_inspect_and_tiles_round_trip` |
+| A chunk tiles coarser than its own zoom (it would spill into its neighbours) | `test_chunks::test_tiles_never_start_coarser_than_the_chunk` |
+| The blend touches `fantasy.tif` | `test_chunks::test_blend_closes_the_seam_and_keeps_the_painted_canvas` |
+| A tampered control is painted | `test_bake::test_tampered_control_is_refused` |
+| An output image without its request embedded | `test_bake::test_bake_embeds_payload_in_png_and_geotiff` |
+| Neighbours or one mosaic mixing relief (`relief_key`) | `test_relief::test_chunks_of_other_relief_are_not_neighbours_or_one_mosaic` |
+| A mosaic mixing two recipes, or overwriting a chunk tile another archive disagrees on | `test_mosaic::test_mosaic_refuses_a_second_recipe_a_changed_archive_and_a_file_out`, `::test_merge_refuses_a_tile_two_archives_disagree_on` |
+| Bake, server OSM fetch or purge without its opt-in flag | `test_cli::test_bake_refuses_without_allow_flag`, `test_server::test_bake_stream_403_when_disabled_but_jobs_readable`, `::test_osm_403_when_disabled_and_inputs_lists_dem_dir`, `::test_purge_403_when_disabled` |
+| Purge outside the jobs root, or of a job that is baking | `test_server::test_purge_stays_inside_the_jobs_dir`, `::test_purge_refuses_a_job_that_is_baking` |
+| A route takes a filesystem path | `test_rules::test_no_route_accepts_a_field_nobody_has_reviewed_for_paths` (every body field and path param is listed), `::test_every_file_naming_field_is_held_to_its_root`, `test_server::test_controls_path_escape_is_400` |
+| A server route for `dem` | `test_dem::test_server_has_no_dem_route` |
+| A route builds labels, or place names reach the model | `test_rules::test_no_route_builds_labels`, `::test_place_names_never_reach_the_model` |
+| GDAL from pip, or rasterio as a dependency | `test_rules::test_no_gdal_wheel_or_rasterio_is_a_dependency` (uv.lock and pyproject) |
+| Machine names, host paths, LAN addresses or emails in `docs/`, README, CHANGELOG or `.env.example` (Studio and Realms import `docs/`) | `test_rules::test_published_docs_pass_the_opsec_gate` (IPs, paths, emails always; machine names from `OPSEC_DENYLIST`: the CI secret, the env or the gitignored `.opsec-denylist`, never committed; unset, the name check is skipped with a notice), `::test_the_denylist_matches_whole_words_case_insensitively_and_never_echoes_a_term` |
+| A geocache source read without `opencaching.allow_reuse` | `test_rules::test_every_geocache_source_goes_through_the_licence_gate` |
+| Weights copied into the image, or compose writing the checkout as root | `test_rules::test_weights_are_mounted_read_only_and_never_copied_into_the_image`, `::test_compose_never_runs_as_root_on_the_mounts`. A hand-typed `docker run` as root can't be checked: don't (it leaves root-owned `__pycache__`). |
+| A failed bake reported to the GPU broker as `ok`, or a yielded block re-queued on another node | `test_gpu::test_a_failed_bake_is_reported_to_the_broker_as_failed`, `::test_a_block_holds_one_lease_and_requeues_on_the_same_node_when_asked` |
+| Published tiles without the Copernicus and OSM (ODbL) attribution | `test_attribution::test_tiles_and_mosaic_carry_copernicus_and_osm_attribution`, `::test_a_dem_of_unknown_origin_is_published_with_a_warning` |
+| `docs/cli.md` out of step with the CLI | CI `docs` job (`make docs-check`) |
+| A dependency change without `make lock` | CI `uv sync --locked` (`docs` and `test` jobs) |
+| A release tag without its own CHANGELOG heading | `release.yml` `github-release` job |
+| An rc or alpha tag moves `:latest` | `test_rules::test_only_a_final_release_moves_latest` |
+| A push to `main` that didn't come through `dev`, or `main` holding anything `dev` lacks | branch protection on `main`; CI `main-not-ahead` job |

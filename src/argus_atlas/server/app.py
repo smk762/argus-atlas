@@ -27,6 +27,11 @@ posture forge and proof share. The guard is the shared
 stay available on a GPU-less host and stored jobs remain readable. Deleting
 jobs (``/purge``) is a dev-mode tool, off unless ``$ATLAS_ALLOW_DELETE`` is
 truthy, and refuses a job that a bake, tiles run or controls run is writing.
+``/osm`` is off unless ``$ATLAS_ALLOW_OSM`` is truthy.
+
+``/health`` is cortex's ``ServiceHealth`` with atlas's fields in ``extra``; consumers read them, so never rename
+one. ``read_only`` is ``not allow_bake``, ``osm_allowed`` is ``allow_osm`` and ``delete_allowed`` is
+``allow_delete``.
 """
 
 from __future__ import annotations

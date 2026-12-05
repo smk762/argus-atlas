@@ -51,6 +51,15 @@ From the hillshade alone, a lake is the same parchment tone as the plain around 
 
 `argus-atlas presets` lists them. The six marked `recommended` (`antique`, `imhof`, `tolkien`, `watercolor`, `minecraft`, `pixel`, the menu `flow.html?lock=1` shows) held up on every test AOI: a lake in the Alps, an urban coast, a small island, a sound with harbours, and an inland range. `cyberpunk` is kept but not recommended: spectacular over a city, flat over bush with no road grid to turn neon. All assume the composite init, an SDXL checkpoint and no LoRA.
 
+## A quiet layer under other data: `fieldsheet`
+
+[`examples/recipes/fieldsheet.json`](https://github.com/smk762/argus-atlas/blob/main/examples/recipes/fieldsheet.json) is a recipe, not a preset. It is for a relief drape at 40–60 % opacity under a vector basemap and coloured operational overlays, where a painted feature that is not on the ground could mislead someone. The look is pale cream paper, olive-khaki woodland and blue-grey water, shaded by the hillshade, with no linework and none of the red, amber or green that status colours use. Bake it with `--osm-layers water,forest`: the basemap already draws roads, rivers and towns, and a painted copy a few pixels off reads as a second road.
+
+Two findings shaped it (trials on one Canberra chunk at z10, one variant per seed):
+
+- **Prompts don't move the palette, the init does.** From the standard composite (grey ground, green forest), denoise 0.55 kept the green, and 0.62 turned it olive only by redrawing the land: lakes lost or reshaped, streams and ridges invented on flat suburbs. So its workflow ([`fieldsheet-seam.json`](https://github.com/smk762/argus-atlas/blob/main/examples/recipes/fieldsheet-seam.json)) builds its own init in ComfyUI from the `$hillshade`, `$forest` and `$water` controls (flat colours, multiply-shaded) and keeps `seam_init`'s neighbour pixels where `seam_mask` protects them.
+- **Small lakes go first.** Over that init, Lake Ginninderra (about 1.5 km) held its outline at denoise 0.15, was eaten at 0.2 and turned into woodland or a winding river by 0.3–0.4, even with water named in the prompt and rivers in the negative. The recipe uses 0.15, where the model softens the shading and little else.
+
 ## A cartography LoRA
 
 The Fantasy Map LoRA at weight 0.8 gives the strongest "illustrated atlas" look (villages, trees, figures), but the shoreline softens and parts of a lake are painted as land: the LoRA fights the ControlNet. At 0.5 it keeps the style with shorelines and ridges as crisp as the no-LoRA bake. Start there.

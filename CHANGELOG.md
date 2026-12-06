@@ -6,6 +6,7 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 ### Changed
 
+- CI calls argus-ci at its `v1.0.0` release, pinned by commit SHA, instead of the moving `@v1` tag; Dependabot proposes each later argus-ci release as a PR.
 - **`DEVMODE` no longer turns on job deletion.** `compose.yaml` set `ATLAS_ALLOW_DELETE` from `DEVMODE` when it was unset, so a stack in dev mode for any other reason also opened `POST /purge` and `POST /purge/{id}`. Only `ATLAS_ALLOW_DELETE=1` enables them now. **Behaviour change:** a `.env` that relied on `DEVMODE` for purge must set `ATLAS_ALLOW_DELETE=1`.
 - README: the `ATLAS_ALLOW_*` flags enable features and do not authenticate callers; keep the port on a trusted network (compose binds `127.0.0.1`; pass `--host 127.0.0.1` to a bare `serve`).
 - `compose.yaml`: `serve` sets `ARGUS_PEER=atlas`, so `GET /health` reports the peer its `argus.peer` label names (it was `null`).

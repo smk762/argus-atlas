@@ -11,6 +11,7 @@ import http.client
 import json
 import secrets
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Protocol
 
@@ -56,6 +57,11 @@ class UrllibTransport:
     """Default :class:`Transport` over the stdlib."""
 
     def __init__(self, base_url: str, *, timeout: float = 180.0, label: str = "ComfyUI") -> None:
+        # urllib also opens file:// and ftp:// URLs: only an absolute http(s) URL may reach urlopen, whichever
+        # caller (a --comfyui-url flag, a broker grant) supplied it. The value is not echoed: it may carry credentials.
+        parsed = urllib.parse.urlsplit(base_url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise BackendError(f"{label} URL is not an absolute http(s) URL")
         self.base = base_url.rstrip("/")
         self.timeout = timeout
         self.label = label

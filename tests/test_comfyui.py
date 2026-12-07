@@ -198,6 +198,15 @@ def test_multipart_names_cannot_break_out_of_their_header() -> None:
     assert body.count(b"\r\nContent-Type:") == 1
 
 
+def test_transport_refuses_a_non_http_base_url(tmp_path: Path) -> None:
+    from argus_atlas.backends.http import UrllibTransport
+
+    (tmp_path / "history").write_bytes(b"local file contents")
+    for base in (f"file://{tmp_path}", "ftp://comfy.invalid", "comfy.invalid:8188", "http://"):
+        with pytest.raises(BackendError, match="not an absolute http"):
+            UrllibTransport(base).get_bytes("/history")
+
+
 def test_transport_failures_are_backend_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     import http.client
     import urllib.error

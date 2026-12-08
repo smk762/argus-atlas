@@ -72,6 +72,14 @@ def test_redirect_keeps_the_token_only_on_the_same_https_origin(newurl: str, kee
     assert new is not None and new.has_header("Authorization") is keeps
 
 
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "data:,x"])
+def test_download_refuses_a_url_that_is_not_http(url: str, tmp_path: Path) -> None:
+    dest = tmp_path / "m.safetensors"
+    with pytest.raises(SystemExit, match="not http"):
+        script.download(url, dest, None, None, attempts=1)
+    assert not dest.exists() and not dest.with_suffix(".safetensors.part").exists()
+
+
 def _model(mid: int) -> dict:
     files = [{"name": f"m{mid}.safetensors", "downloadUrl": f"https://x/{mid}", "hashes": {}}]
     version = {"id": mid * 10, "name": "v1", "baseModel": "SDXL 1.0", "files": files}

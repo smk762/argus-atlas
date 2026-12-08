@@ -197,6 +197,9 @@ def download(url: str, dest: Path, token: str | None, expected_sha: str | None, 
     that drops mid-transfer is retried up to *attempts* times from where it
     stopped; an HTTP error is reported and stops the run.
     """
+    # the URL comes from Civitai's JSON, and _OPENER would also open file:, ftp: and data: URLs
+    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+        raise SystemExit(f"download URL is not http(s): {url!r}")
     if token:
         url += ("&" if "?" in url else "?") + "token=" + urllib.parse.quote(token)
     part = dest.with_suffix(dest.suffix + ".part")

@@ -139,7 +139,7 @@ Open `jobs/sample/hillshade.png`. If the relief looks right, the georeferencing 
 | You have | Do this |
 |---|---|
 | **A local GPU with ComfyUI running** | `ATLAS_ALLOW_BAKE=1 argus-atlas bake ./jobs/sample --checkpoint ... --lora ...` as in the operator workflow below. The packaged ComfyUI workflow template is the starting graph; drop in your own. |
-| **No GPU** | Run `controls` and `tiles` locally. A hosted notebook that runs the bake against a remote ComfyUI is planned (on the roadmap). |
+| **No GPU** | Run `controls` and `tiles` locally, and rent a GPU for the bake: [`deploy/gcp`](https://github.com/smk762/argus-atlas/tree/main/deploy/gcp) is Terraform for a spot L4 on Google Cloud, with a budget guard so a new account's welcome credit can pay for it ([Baking on a rented GPU](https://github.com/smk762/argus-atlas/blob/main/docs/cloud-bake.md)). |
 | **ComfyUI, and you want to own the graph** | Start from `src/argus_atlas/templates/comfyui_sdxl_img2img_control.json`, keep the `$placeholders`, and point `ATLAS_WORKFLOW` at your copy. `bake` submits it, then stamps and gates the result. A standalone command for stamping a PNG painted outside atlas is on the roadmap. |
 
 ## Where it sits in the Argus suite

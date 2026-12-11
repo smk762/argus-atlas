@@ -25,3 +25,10 @@ data/*/*
 
 # Private names for the docs opsec gate (tests/test_rules.py); CI uses the OPSEC_DENYLIST secret. Never commit.
 .opsec-denylist
+
+# deploy/gcp: Terraform state, providers, build output and tfvars name your cloud account
+deploy/gcp/**/.terraform/
+deploy/gcp/**/.build/
+deploy/gcp/**/*.tfstate
+deploy/gcp/**/*.tfstate.*
+deploy/gcp/**/*.tfvars

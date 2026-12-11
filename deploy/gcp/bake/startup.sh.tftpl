@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Runs as root on every boot. Idempotent: the first boot installs, later boots mount, sync and start.
+# Log: /var/log/atlas-bake-startup.log (`make log`).
+set -euo pipefail
+exec > >(tee -a /var/log/atlas-bake-startup.log) 2>&1
+echo "== atlas-bake startup $(date -Is)"
+
+DATA=/mnt/data
+DEV=/dev/disk/by-id/google-data
+COMFY=$DATA/ComfyUI
+VENV=$DATA/comfy-venv
+MODELS=$DATA/models
+WORK=$DATA/atlas # dem/, recipes/, jobs/: mirrored to gs://${data_bucket}/atlas
+
+# 1. Data disk
+blkid "$DEV" >/dev/null 2>&1 || mkfs.ext4 -m 0 -E lazy_itable_init=0,lazy_journal_init=0,discard "$DEV"
+mkdir -p $DATA
+mountpoint -q $DATA || mount -o discard,defaults "$DEV" $DATA
+
+# 2. Packages and the bake user (in docker; the image already has uid 1000). Bakes run as: sudo -iu atlas
+if ! command -v docker >/dev/null || ! command -v tmux >/dev/null; then
+  apt-get update -q
+  apt-get install -y -q docker.io git python3-venv python3-pip tmux curl
+fi
+command -v gcloud >/dev/null || snap install google-cloud-cli --classic
+id atlas >/dev/null 2>&1 || useradd -m -s /bin/bash -G docker atlas
+nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv || { echo "no NVIDIA driver"; exit 1; }
+
+mkdir -p $MODELS $WORK/dem $WORK/recipes $WORK/jobs
+chown atlas:atlas $DATA $WORK $WORK/dem $WORK/recipes $WORK/jobs
+
+%{ for link, target in compat_links ~}
+mkdir -p "${target}" "$(dirname "${link}")"
+if [ -L "${link}" ] || [ ! -e "${link}" ]; then ln -sfn "${target}" "${link}"; else echo "skip ${link}: a real path is there"; fi
+%{ endfor ~}
+
+# 3. Weights (read-only bucket, ComfyUI layout: checkpoints/, controlnet/, loras/, ...) and earlier work
+gcloud storage rsync -r gs://${models_bucket} $MODELS
+sudo -u atlas gcloud storage rsync -r%{ if push_exclude != "" } --exclude '${push_exclude}'%{ endif } gs://${data_bucket}/atlas $WORK || true # first boot: nothing there yet
+
+# 4. ComfyUI on the data disk, in its own venv
+[ -d $COMFY/.git ] || git clone -q https://github.com/Comfy-Org/ComfyUI $COMFY
+GIT="git -c safe.directory=$COMFY -C $COMFY" # root updates a tree owned by atlas (chowned below) on later boots
+$GIT fetch -q --tags origin
+$GIT checkout -q "${comfyui_ref}"
+$GIT pull -q --ff-only 2>/dev/null || true # no-op on a tag or commit
+[ -x $VENV/bin/python ] || { python3 -m venv $VENV; $VENV/bin/pip install -q torch torchvision torchaudio --index-url ${torch_index}; }
+$VENV/bin/pip install -q -r $COMFY/requirements.txt
+chown -R atlas:atlas $COMFY $VENV
+
+cat > $DATA/extra_model_paths.yaml <<EOF
+atlas:
+  base_path: $MODELS
+  checkpoints: checkpoints
+  controlnet: controlnet
+  loras: loras
+  vae: vae
+  upscale_models: upscale_models
+EOF
+
+# 0.0.0.0 so the atlas container reaches it at host.docker.internal; the VPC firewall admits only IAP on :22.
+cat > /etc/systemd/system/comfyui.service <<EOF
+[Unit]
+Description=ComfyUI
+After=network-online.target
+[Service]
+User=atlas
+WorkingDirectory=$COMFY
+ExecStart=$VENV/bin/python main.py --listen 0.0.0.0 --port 8188 --extra-model-paths-config $DATA/extra_model_paths.yaml
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target
+EOF
+
+# 5. Push work every 10 min (the shutdown-script metadata makes a last, time-boxed push)
+cat > /usr/local/bin/atlas-push <<EOF
+#!/usr/bin/env bash
+exec gcloud storage rsync -r%{ if push_exclude != "" } --exclude '${push_exclude}'%{ endif } $WORK gs://${data_bucket}/atlas
+EOF
+chmod +x /usr/local/bin/atlas-push
+cat > /etc/systemd/system/atlas-push.service <<'EOF'
+[Unit]
+Description=Push atlas work to GCS
+[Service]
+Type=oneshot
+User=atlas
+ExecStart=/usr/local/bin/atlas-push
+EOF
+cat > /etc/systemd/system/atlas-push.timer <<'EOF'
+[Unit]
+Description=Push atlas work every 10 min
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=10min
+[Install]
+WantedBy=timers.target
+EOF
+
+%{ if publish_r2 != null ~}
+# 5b. `atlas-publish [jobs-subdir] [prefix]`: copy finished jobs to R2. Copy only: the bucket is the master copy.
+# The token is read from Secret Manager on each run and the S3 pair derived from it
+# (key id = the token's id, secret = sha256 of the token), so no key is stored on the VM.
+command -v rclone >/dev/null || apt-get install -y -q rclone
+cat > /usr/local/bin/atlas-publish <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+SRC="$${1:-}"
+PREFIX="$${2:-$SRC}"
+TOKEN=$(gcloud secrets versions access latest --secret=${publish_r2.token_secret})
+KEY_ID=$(curl -sf -H "Authorization: Bearer $TOKEN" https://api.cloudflare.com/client/v4/user/tokens/verify \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["result"]["id"])')
+export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare \
+  RCLONE_CONFIG_R2_ENDPOINT=https://${publish_r2.account_id}.r2.cloudflarestorage.com \
+  RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true RCLONE_CONFIG_R2_NO_HEAD=true \
+  RCLONE_CONFIG_R2_ACCESS_KEY_ID="$KEY_ID" \
+  RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$(printf %s "$TOKEN" | sha256sum | cut -d' ' -f1)"
+unset TOKEN
+exec rclone copy "/mnt/data/atlas/jobs/$SRC" "r2:${publish_r2.bucket}/$PREFIX" \
+  --transfers 16 --checkers 16 --fast-list --stats 30s --stats-one-line -v
+EOF
+chmod +x /usr/local/bin/atlas-publish
+%{ endif ~}
+
+systemctl daemon-reload
+systemctl enable --now comfyui.service atlas-push.timer
+
+# 6. The atlas image: pulled from a release, or built from a ref
+%{ if atlas_build != "" ~}
+IMAGE="argus-atlas:${atlas_build}"
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  [ -d $DATA/argus-atlas/.git ] || git clone -q https://github.com/smk762/argus-atlas $DATA/argus-atlas
+  git -C $DATA/argus-atlas fetch -q --tags origin
+  git -C $DATA/argus-atlas checkout -q "${atlas_build}"
+  docker build -q -t "$IMAGE" --build-arg EXTRAS="server,cli,tiles" $DATA/argus-atlas
+fi
+%{ else ~}
+IMAGE="${atlas_image}"
+docker pull -q "$IMAGE"
+%{ endif ~}
+
+# The packaged example recipes, on first boot
+[ -n "$(ls -A $WORK/recipes)" ] || docker run --rm -u "$(id -u atlas):$(id -g atlas)" -v $WORK/recipes:/out --entrypoint sh "$IMAGE" -c 'cp -r /app/examples/recipes/. /out/'
+
+# `atlas <command>` runs argus-atlas against this VM's ComfyUI, with the data disk mounted at the usual /data paths.
+cat > /usr/local/bin/atlas <<EOF
+#!/usr/bin/env bash
+exec docker run --rm -u "\$(id -u):\$(id -g)" -w /tmp --add-host host.docker.internal:host-gateway \\
+  -e COMFYUI_BASE_URL=http://host.docker.internal:8188 -e ATLAS_ALLOW_BAKE=1 -e ATLAS_ALLOW_OSM=1 \\
+  -e ATLAS_RECIPES_DIR=/data/recipes -e ATLAS_MODELS_DIR=/data/models -e ATLAS_JOBS_DIR=/data/out/atlas \\
+  -v $WORK/dem:/data/dem -v $WORK/recipes:/data/recipes:ro -v $MODELS:/data/models:ro -v $WORK/jobs:/data/out/atlas \\
+  "$IMAGE" argus-atlas "\$@"
+EOF
+chmod +x /usr/local/bin/atlas
+
+for _ in $(seq 60); do curl -sf -m 2 http://127.0.0.1:8188/system_stats >/dev/null && break; sleep 5; done
+echo "== ready $(date -Is): image $IMAGE, ComfyUI $(curl -sf http://127.0.0.1:8188/system_stats | head -c 160)"
+
+# Optional: $WORK/on-ready.sh (e.g. a bake queue) runs as atlas after every boot, detached, once per boot.
+if [ -f $WORK/on-ready.sh ] && ! systemctl is-active -q atlas-on-ready; then
+  systemctl reset-failed atlas-on-ready 2>/dev/null || true
+  systemd-run --unit=atlas-on-ready --uid=atlas --gid=atlas --setenv=HOME=/home/atlas --working-directory=$WORK \
+    /bin/bash $WORK/on-ready.sh && echo "== on-ready started"
+fi

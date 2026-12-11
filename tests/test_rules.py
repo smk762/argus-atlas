@@ -1,6 +1,6 @@
-"""The must-nevers in CLAUDE.md that no behavioural test elsewhere covers (#55).
+"""The must-nevers in INVARIANTS.md that no behavioural test elsewhere covers (#55).
 
-Each test names the rule it checks; CLAUDE.md's "Must never happen" table points here. They read the repo
+Each test names the rule it checks; INVARIANTS.md's table points here. They read the repo
 (pyproject, uv.lock, compose, Dockerfile, docs, workflows) or the app's routes, so a change that breaks a rule fails
 CI instead of relying on someone to remember the prose.
 """
@@ -374,6 +374,33 @@ def test_compose_never_runs_as_root_on_the_mounts() -> None:
         user = str(services[name].get("user", ""))
         assert user.startswith("${UID") and ":${GID" in user, (name, user)
     assert services["test"]["environment"]["PYTHONDONTWRITEBYTECODE"] == "1"
+
+
+def _final_stage_user(dockerfile: str) -> str | None:
+    """The user the shipped image runs as: the last USER after the last FROM, since USER does not cross a FROM."""
+    stages = re.split(r"^\s*FROM\s", dockerfile, flags=re.IGNORECASE | re.MULTILINE)
+    users = re.findall(r"^\s*USER\s+(\S+)", stages[-1], re.IGNORECASE | re.MULTILINE)
+    return users[-1] if users else None
+
+
+def test_the_image_never_runs_as_root() -> None:
+    user = _final_stage_user((ROOT / "Dockerfile").read_text(encoding="utf-8"))
+    assert user, "the Dockerfile's final stage sets no USER, so the image runs as root"
+    assert user.split(":")[0] not in {"root", "0"}, user
+
+
+def test_the_root_check_reads_only_the_final_stage() -> None:
+    builder_only = "FROM python AS build\nUSER 1000\nRUN make\nFROM debian\nCOPY --from=build /app /app\n"
+    assert _final_stage_user(builder_only) is None, "a builder stage's USER does not carry into the final image"
+    back_to_root = "FROM debian\nUSER 1000:1000\nRUN make\nUSER root\n"
+    assert _final_stage_user(back_to_root) == "root"
+    assert _final_stage_user("FROM a AS b\nUSER root\nfrom debian\n  user 1000:1000\n") == "1000:1000"
+
+
+def test_compose_turns_each_opt_in_flag_on_only_by_its_own_variable() -> None:
+    env = _compose()["services"]["serve"]["environment"]
+    for flag in ("ATLAS_ALLOW_BAKE", "ATLAS_ALLOW_OSM", "ATLAS_ALLOW_DELETE"):
+        assert env[flag] == f"${{{flag}:-}}", (flag, env[flag])  # no fallback to DEVMODE or any other variable
 
 
 # --- Release candidates never move :latest -----------------------------------------------------------------------

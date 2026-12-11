@@ -1,0 +1,12 @@
+{
+  "name": "fieldsheet",
+  "checkpoint": "sdxl/juggernautXL_ragnarokBy/juggernautXL_ragnarokBy.safetensors",
+  "workflow": "fieldsheet-seam.json",
+  "prompt": "pale warm cream topographic relief map, soft smooth grey-olive hillshading, light straw yellow dry grassland, muted khaki olive-grey woodland, pale blue-grey lakes, low saturation, airbrushed, quiet and minimal, no text, no labels",
+  "negative": "text, watermark, letters, words, frame, border, photograph, satellite, roads, streets, tracks, paths, streams, creeks, river, winding river, canal, buildings, houses, town, trees, tree symbols, icons, symbols, contour lines, grid, hatching, compass rose, cartouche, red, orange, bright green, saturated, vivid, fire, smoke, burnt, scorched, dark, high contrast, parchment, sepia, green, crumpled paper, wrinkled, embossed, plaster, rough texture, noise, 3d render",
+  "denoise": 0.15,
+  "seed": {
+    "scheme": "tile",
+    "base": 0
+  }
+}

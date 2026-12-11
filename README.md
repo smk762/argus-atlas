@@ -17,9 +17,22 @@ Bake one georeferenced fantasy-map overlay from real terrain.
 
 `argus-atlas` warps a DEM into hillshade, slope, and land-mask control rasters with GDAL, restyles them through a diffusion backend with a cartography LoRA, stamps the painted pixels back onto the original geotransform, and cuts a PMTiles archive you can drape on a real map.
 
-![Cook Strait, New Zealand, baked as a block of z10 chunks in two styles: antique (top) and tolkien (bottom)](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/hero-cook-strait.jpg)
+![Tolkien: Wellington Harbour, the Hutt Valley and Lake Wairarapa, preset tolkien at denoise 0.7](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-tolkien.jpg)
 
-Cook Strait, New Zealand: the Marlborough Sounds on the left, Wellington and the Wairarapa on the right, as the [Realms demo](https://realms.dragonhound.dev) shows it. Each style is a block of 1024 px z10 chunks (`argus-atlas chunks`, 128 px seam margin, native zoom 12, 38 m/px) from Copernicus GLO-30 and OpenStreetMap layers, mosaicked into one tile set (`argus-atlas mosaic`). Juggernaut XL, no LoRA, 30 steps, cfg 6: preset `antique` at denoise 0.6 (top) and `tolkien` at 0.7 (bottom), seeds derived from each recipe and tile. Every chunk passed the alignment gate twice, once for its canvas and once for its crop, so coastlines run on across the seams and sit on the real ones when the layer is draped over a basemap.
+<details>
+<summary>The hillshade it was painted over, and six more styles on the same frame</summary>
+
+![Before: the Copernicus GLO-30 hillshade under the same frame](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-hillshade.jpg)
+![Antique: preset antique at denoise 0.6](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-antique.jpg)
+![Imhof: preset imhof at denoise 0.7](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-imhof.jpg)
+![Watercolor: preset watercolor at denoise 0.7](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-watercolor.jpg)
+![Pixel: preset pixel at denoise 0.7](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-pixel.jpg)
+![Minecraft: preset minecraft at denoise 0.85](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-minecraft.jpg)
+![Cyberpunk: preset cyberpunk at denoise 0.7](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-cyberpunk.jpg)
+
+</details>
+
+Wellington and the Wairarapa, cut from the Cook Strait block the [Realms demo](https://realms.dragonhound.dev) shows. Each style is a block of 1024 px z10 chunks (`argus-atlas chunks`, 128 px seam margin, native zoom 12, 38 m/px) from Copernicus GLO-30 and OpenStreetMap layers, mosaicked into one tile set (`argus-atlas mosaic`); this frame is the z12 tiles scaled to 1600 px. Juggernaut XL, no LoRA, 30 steps, cfg 6, seeds derived from each recipe and tile. The hillshade is GLO-30 rendered over the same frame the way `argus-atlas controls` does it (azimuth 315, altitude 45, z-factor 1.33 for the latitude). Every chunk passed the alignment gate twice, once for its canvas and once for its crop, so coastlines run on across the seams and sit on the real ones when the layer is draped over a basemap.
 
 **Status:** 0.x, pre-1.0: the CLI and `job.json` may still change between minor versions. Real AOIs pass the alignment gate, from single canvases (Lake Garda, October 2026) to blocks of seam-aware chunks (Cook Strait).
 
@@ -184,7 +197,8 @@ argus-atlas tiles ./jobs/aoi-1 --out ./jobs/aoi-1/fantasy.pmtiles
 # Print the sidecar: geotransform, canvas, hashes, GDAL argv, bake params.
 argus-atlas inspect ./jobs/aoi-1
 
-# Thin HTTP wrapper for argus-studio. --host defaults to 0.0.0.0;
+# Thin HTTP wrapper for argus-studio. --host defaults to 0.0.0.0 (what the
+# container needs); on a bare host pass --host 127.0.0.1 as here.
 # --allow-bake overrides ATLAS_ALLOW_BAKE for this process.
 argus-atlas serve --host 127.0.0.1 --port 8105 --cors
 
@@ -318,6 +332,8 @@ Progress events on the bake stream, in order: `controls`, `generate`, `georefere
 | `ATLAS_MODELS_DIR` | `/data/models` | Checkpoints and LoRAs, read-only, SHA256 recorded per job |
 | `ATLAS_WORKFLOW` | packaged template | API-format ComfyUI graph with `$placeholders` |
 | `ATLAS_CORS_ORIGINS` | `http://localhost:3000` | Browser origins |
+
+**The `ATLAS_ALLOW_*` flags switch features on; they do not authenticate callers.** The API has no token check, so with `ATLAS_ALLOW_BAKE`, `ATLAS_ALLOW_OSM` or `ATLAS_ALLOW_DELETE` set, anyone who can reach the port can spend GPU time, query Overpass or delete jobs. Set them only where the port is reachable from a trusted network: compose publishes it on `127.0.0.1` (`ATLAS_BIND`), and a bare `argus-atlas serve` should get `--host 127.0.0.1` unless something in front of it controls access.
 
 ## Install
 

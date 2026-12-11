@@ -53,7 +53,7 @@ NATURAL_EARTH = SourceRecord(
 def _read_json(path: Path) -> dict | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):  # json raises RecursionError, not ValueError, on deep nesting
         return None
     return data if isinstance(data, dict) else None
 

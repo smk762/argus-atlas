@@ -28,7 +28,7 @@ from argus_atlas.hashing import sha256_file
 from argus_atlas.jobs import copy_job, load_sidecar, save_sidecar
 from argus_atlas.mercator import mercator_to_bbox, resolution_at_zoom, tile_bounds
 from argus_atlas.metadata import read_png_payload
-from argus_atlas.models import AtlasError, BakeParams, ChunkRecord, Recipe
+from argus_atlas.models import AtlasError, BakeParams, ChunkRecord, GdalCommand, Recipe
 from argus_atlas.recipes import recipe_params, recipe_record
 from argus_atlas.tiles import NotTileableError, TilesError, tile_job
 from tests.conftest import requires_gdal
@@ -260,6 +260,41 @@ def test_a_bake_outside_the_recipe_is_not_its_chunk(dem: Path, tmp_path: Path, m
     c_dir = tmp_path / chunk_job_id("antique", *parse_tile(C))
     c = run_chunk(dem, C, RECIPE, c_dir, size=SIZE, margin=MARGIN, controls_only=True)
     assert c.chunk is not None and [n.tile for n in c.chunk.neighbours] == [B]
+
+
+def test_blend_and_crop_commands_are_told_apart_from_the_controls() -> None:
+    from argus_atlas.chunks import is_bake_command
+
+    job = Path("/jobs/j")
+    assert is_bake_command(
+        GdalCommand(tool="gdal_translate", argv=["gdal_translate", "x", str(job / f".{CHUNK_TIF}.part")])
+    )
+    assert is_bake_command(
+        GdalCommand(tool="gdal_calc", argv=["gdal_calc", "--outfile", str(job / ".blend-ab12/kept.tif")])
+    )
+    assert is_bake_command(
+        GdalCommand(tool="gdal_translate", argv=["gdal_translate", str(job / ".fantasy_blend.tif.part")])
+    )
+    for argv in (["gdalwarp", str(job / "dem_warped.tif")], ["gdal_translate", str(job / "seam_init.tif"), "x.png"]):
+        assert not is_bake_command(GdalCommand(tool=argv[0], argv=argv))
+
+
+@requires_gdal
+def test_a_rebake_replaces_the_blend_and_crop_commands(dem: Path, tmp_path: Path, models_dir: Path) -> None:
+    _chunk(dem, tmp_path, A, models_dir)
+    b = _chunk(dem, tmp_path, B, models_dir)
+    assert b.chunk is not None and b.chunk.blend is not None
+    job_dir = tmp_path / b.job_id
+
+    def crops(commands: list[GdalCommand]) -> int:
+        return sum(1 for c in commands if "-srcwin" in c.argv)
+
+    assert crops(b.commands) == 1
+    for seed in (2, 3):
+        again = run_bake(job_dir, recipe_params(RECIPE.recipe, seed=seed), FakeBackend(), models_root=models_dir)
+        assert crops(again.commands) == 1, "one crop: the tile on disk, not every bake's"
+        assert len(again.commands) == len(b.commands), "the blend/crop commands replace the last bake's"
+    assert load_sidecar(job_dir).commands == again.commands
 
 
 @requires_gdal

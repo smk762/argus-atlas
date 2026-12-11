@@ -127,7 +127,7 @@ def osm_allowed(override: bool | None = None) -> bool:
 
 def delete_allowed(override: bool | None = None) -> bool:
     """``POST /purge`` and ``POST /purge/{id}`` (deleting jobs) are OFF unless ``ATLAS_ALLOW_DELETE``
-    is truthy — a dev-mode tool for clearing QA leftovers; compose sets it from ``DEVMODE``."""
+    is truthy — a dev-mode tool for clearing QA leftovers; no other flag (not ``DEVMODE``) implies it."""
     if override is not None:
         return override
     return os.environ.get(ENV_ALLOW_DELETE, "").strip().lower() in _TRUTHY

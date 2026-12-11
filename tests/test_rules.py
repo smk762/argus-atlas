@@ -376,11 +376,25 @@ def test_compose_never_runs_as_root_on_the_mounts() -> None:
     assert services["test"]["environment"]["PYTHONDONTWRITEBYTECODE"] == "1"
 
 
+def _final_stage_user(dockerfile: str) -> str | None:
+    """The user the shipped image runs as: the last USER after the last FROM, since USER does not cross a FROM."""
+    stages = re.split(r"^\s*FROM\s", dockerfile, flags=re.IGNORECASE | re.MULTILINE)
+    users = re.findall(r"^\s*USER\s+(\S+)", stages[-1], re.IGNORECASE | re.MULTILINE)
+    return users[-1] if users else None
+
+
 def test_the_image_never_runs_as_root() -> None:
-    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
-    users = re.findall(r"^\s*USER\s+(\S+)", dockerfile, re.IGNORECASE | re.MULTILINE)
-    assert users, "the Dockerfile sets no USER, so the image runs as root"
-    assert users[-1].split(":")[0] not in {"root", "0"}, users[-1]
+    user = _final_stage_user((ROOT / "Dockerfile").read_text(encoding="utf-8"))
+    assert user, "the Dockerfile's final stage sets no USER, so the image runs as root"
+    assert user.split(":")[0] not in {"root", "0"}, user
+
+
+def test_the_root_check_reads_only_the_final_stage() -> None:
+    builder_only = "FROM python AS build\nUSER 1000\nRUN make\nFROM debian\nCOPY --from=build /app /app\n"
+    assert _final_stage_user(builder_only) is None, "a builder stage's USER does not carry into the final image"
+    back_to_root = "FROM debian\nUSER 1000:1000\nRUN make\nUSER root\n"
+    assert _final_stage_user(back_to_root) == "root"
+    assert _final_stage_user("FROM a AS b\nUSER root\nfrom debian\n  user 1000:1000\n") == "1000:1000"
 
 
 def test_compose_turns_each_opt_in_flag_on_only_by_its_own_variable() -> None:

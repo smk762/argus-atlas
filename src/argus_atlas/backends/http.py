@@ -53,6 +53,29 @@ def encode_multipart(
     return b"".join(parts), boundary
 
 
+def _http_only_opener() -> urllib.request.OpenerDirector:
+    """build_opener's handlers minus file:, ftp: and data:, so neither a URL nor a redirect opens those.
+
+    urllib's default opener follows a 30x to ``ftp://`` and opens ``file:``/``data:`` URLs; a ComfyUI host
+    (or anything answering at its address) could otherwise point a request there.
+    """
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.ProxyHandler(),
+        urllib.request.UnknownHandler(),
+        urllib.request.HTTPHandler(),
+        urllib.request.HTTPSHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.HTTPRedirectHandler(),
+        urllib.request.HTTPErrorProcessor(),
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
+_OPENER = _http_only_opener()
+
+
 class UrllibTransport:
     """Default :class:`Transport` over the stdlib."""
 
@@ -71,7 +94,7 @@ class UrllibTransport:
     ) -> bytes:
         req = urllib.request.Request(self.base + path, data=data, headers=headers or {}, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with _OPENER.open(req, timeout=self.timeout) as resp:
                 return resp.read()
         except urllib.error.HTTPError as exc:
             try:
@@ -80,7 +103,8 @@ class UrllibTransport:
                 body = ""  # the status is what matters; the body could not be read
             raise BackendError(f"{self.label} {method} {path} returned HTTP {exc.code}: {body}") from exc
         except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
-            raise BackendError(f"{self.label} request to {req.full_url} failed: {exc}") from exc
+            # The path only, as in the HTTPError branch: the base URL may carry credentials (userinfo, a grant token).
+            raise BackendError(f"{self.label} {method} {path} failed: {exc}") from exc
 
     def _loads(self, raw: bytes) -> dict:
         try:

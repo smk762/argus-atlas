@@ -8,6 +8,7 @@ lie inside it, and anything that escapes is refused.
 
 from __future__ import annotations
 
+import errno
 import os
 from pathlib import Path
 
@@ -42,6 +43,9 @@ DEFAULT_PORT = 8105
 # Same spellings argus_cortex.server.env_flag accepts. Duplicated (four strings)
 # rather than imported because cortex's server module needs starlette, which a
 # CLI-only install does not have.
+# Passes resolve_under_root gives a path to stop changing (the kernel follows 40 links at most).
+_MAX_RESOLVE_PASSES = 40
+
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 
 
@@ -146,6 +150,21 @@ def dem_source(override: str | None = None) -> str:
     return override or os.environ.get(ENV_DEM_SOURCE) or DEFAULT_DEM_SOURCE
 
 
+def _resolved(path: Path) -> Path:
+    """*path* with every symlink followed.
+
+    Before Python 3.13 ``Path.resolve`` gives up at a symlink loop and returns the rest of the path as
+    written, links and all. Resolving what came back, until it stops changing, follows those too, so the
+    caller checks where the path really leads.
+    """
+    for _ in range(_MAX_RESOLVE_PASSES):
+        again = path.resolve()
+        if again == path:
+            return path
+        path = again
+    raise OSError(errno.ELOOP, "path does not settle", str(path))
+
+
 def resolve_under_root(root: Path, candidate: str, label: str = "path") -> Path:
     """Resolve *candidate* under *root*, refusing anything that escapes it.
 
@@ -156,8 +175,13 @@ def resolve_under_root(root: Path, candidate: str, label: str = "path") -> Path:
     if not candidate or "\x00" in candidate:
         raise AtlasError(f"invalid {label}")
     root_resolved = root.expanduser().resolve()
-    given = Path(candidate).expanduser()
-    full = (given if given.is_absolute() else root_resolved / given).resolve()
+    try:
+        given = Path(candidate).expanduser()
+        full = _resolved(given if given.is_absolute() else root_resolved / given)
+    except (OSError, RuntimeError) as exc:
+        # ``~user`` for a user that does not exist, or a symlink loop (a RuntimeError before Python 3.13):
+        # a refusal like any other, not a crash.
+        raise AtlasError(f"invalid {label} {candidate!r}: it cannot be resolved") from exc
     if full != root_resolved and root_resolved not in full.parents:
         raise AtlasError(f"{label} {candidate!r} escapes the configured root {root}")
     return full

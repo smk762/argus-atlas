@@ -6,6 +6,7 @@ build/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
+.hypothesis/
 # hatch-vcs writes this at build time (version derived from git tags)
 src/argus_atlas/_version.py
 # hatch_build.py writes the build's git commit here

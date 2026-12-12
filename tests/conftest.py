@@ -16,6 +16,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from hypothesis import settings as _hyp
 
 from argus_atlas.models import BBox, JobSidecar
 
@@ -26,6 +27,14 @@ requires_gdal = pytest.mark.skipif(
     not HAS_GDAL and not REQUIRE_GDAL,
     reason="GDAL not installed (set ATLAS_TEST_REQUIRE_GDAL=1 to fail instead of skipping)",
 )
+
+# Property tests (hypothesis): CI runs a fixed set of examples, so a red run is the same run on a re-try and a
+# green one doesn't hide a flake behind luck; a local run explores new ones. HYPOTHESIS_PROFILE=deep hunts
+# (thousands of examples per test) when the tile maths, a parser or the job store changes.
+_hyp.register_profile("ci", derandomize=True, deadline=None, print_blob=True, database=None)
+_hyp.register_profile("dev", deadline=None)
+_hyp.register_profile("deep", deadline=None, max_examples=3000)
+_hyp.load_profile(os.environ.get("HYPOTHESIS_PROFILE") or ("ci" if os.environ.get("CI") else "dev"))
 
 # An AOI well inside the synthetic DEM (lon 10..10.2, lat 45..45.1).
 TEST_BBOX = BBox(west=10.02, south=45.01, east=10.18, north=45.09)

@@ -6,6 +6,9 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 ### Changed
 
+- **argus-cortex 0.16 → 0.22** (`>=0.22.0,<0.23`). Upgrading: cortex reads a root-owned suite file only as `root:argus` mode `640`,
+  refuses a world-writable GPU lock directory (move `/tmp/argus-gpu` to `/run/argus-gpu`), and sends the broker token
+  over plain `http://` only to loopback or a host in `ARGUS_PLAIN_HTTP_KEY_HOSTS`.
 - CI calls argus-ci at its `v1.0.0` release, pinned by commit SHA, instead of the moving `@v1` tag; Dependabot proposes each later argus-ci release as a PR.
 - **`DEVMODE` no longer turns on job deletion.** `compose.yaml` set `ATLAS_ALLOW_DELETE` from `DEVMODE` when it was unset, so a stack in dev mode for any other reason also opened `POST /purge` and `POST /purge/{id}`. Only `ATLAS_ALLOW_DELETE=1` enables them now. **Behaviour change:** a `.env` that relied on `DEVMODE` for purge must set `ATLAS_ALLOW_DELETE=1`.
 - README: the `ATLAS_ALLOW_*` flags enable features and do not authenticate callers; keep the port on a trusted network (compose binds `127.0.0.1`; pass `--host 127.0.0.1` to a bare `serve`).

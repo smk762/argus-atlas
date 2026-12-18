@@ -26,9 +26,13 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 - The `serve` container carries the discovery labels `argus.peer: atlas`, `argus.service: argus-atlas`, `argus.health: /health` and `argus.port: "8105"`, which argus-iris's agents read.
 - `compose.yaml` marks the one-shot `atlas` CLI and the `test` container as not suite peers (`# nosemgrep: service-peer-label`), for argus-ci's `service-peer-label` rule.
 - **`argus-atlas serve` registers with the GPU broker at startup** (`gpu.keep_registered`, in the app's lifespan), re-registers every five minutes and signs off at shutdown, so argus-iris knows the tenant before its first bake. It never blocks startup: a down broker or an unusable `ARGUS_GPU_*` environment is logged and left to `doctor` and the bake. The CLI still registers with its first lease.
+- **Property-based tests** (Hypothesis, #131) for the tile maths and chunk addressing, the image metadata, the path root, the OSM tag filters and the multipart upload body, and a model-based test of the job store (create, bake, tile, copy, purge in any order). CI runs a fixed set of examples; a local run draws new ones, and `HYPOTHESIS_PROFILE=deep` runs thousands per test. `hypothesis` joins the `dev` extra.
 
 ### Fixed
 
+- **A box that ends on a tile edge no longer takes in the next tile.** `mercator.tiles_covering` counted the tile across the edge whenever rounding put the box a few nanometres past it, so `tiles_covering(tile_bounds(z, x, y), z)` was often a 2x2 range and `block --bbox` with a box drawn on tile edges planned an extra row and column of chunks. A tile now counts when the box reaches more than a micrometre into it, the same rule as `mercator.intersects`. **Behaviour change:** a box that overlaps a tile by a micrometre or less no longer includes it.
+- **`metadata.read_png_payload` keeps to `dict | None`.** A text chunk under our key that is not a JSON object (unparseable, or a list or number) raised a JSON error or was returned as it was; the reader now falls back to the EXIF description, then `None`.
+- **`config.resolve_under_root` refuses a path it cannot resolve with `AtlasError`.** A `~user` for a user that does not exist, or a path through a symlink loop, raised a bare `RuntimeError`. A path that crosses a symlink loop is also resolved until it stops changing before the root check, since one pass could leave later links unfollowed on Python 3.11 and 3.12.
 - **A re-bake no longer stacks its blend and crop commands on the last bake's** in `job.json`'s `commands`. Like the timings, a new bake drops the previous bake's blend and crop commands and records its own; the control, seam and label commands stay.
 
 ## [0.5.0] - 2026-11-23

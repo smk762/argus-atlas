@@ -209,12 +209,14 @@ def _payload(text: str | None) -> dict | None:
 
 def read_png_payload(path: Path) -> dict | None:
     """The embedded payload, from the ``tEXt`` chunk, else the ``eXIf`` description; ``None`` if absent
-    (an ``eXIf`` description another tool wrote is not a payload)."""
+    (a ``tEXt`` chunk or an ``eXIf`` description that is not a JSON object is not a payload)."""
     data = path.read_bytes()
     exif_text = None
     for kind, body in _chunks(data):
         if kind == b"tEXt" and body.startswith(TEXT_KEY.encode() + b"\x00"):
-            return json.loads(body[len(TEXT_KEY) + 1 :].decode("latin-1"))
+            payload = _payload(body[len(TEXT_KEY) + 1 :].decode("latin-1"))
+            if payload is not None:
+                return payload
         if kind == b"eXIf":
             exif_text = parse_exif_description(body)
     return _payload(exif_text)

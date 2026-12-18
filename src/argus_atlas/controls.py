@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import structlog
+from argus_cortex.fs import safe_join, safe_name
 
 from argus_atlas import gdal_ops
 from argus_atlas.attribution import input_sources
@@ -291,8 +292,10 @@ def build_controls(
     pngs = {"hillshade": hill_png, "slope": slope_png}
     masks: dict[str, Path] = {}
     for name, source in sources.items():
-        clipped = out_dir / f"{name}_3857.geojson"
-        mask_tif, mask_png = out_dir / f"{name}_mask.tif", out_dir / f"{name}.png"
+        layer = safe_name(name, label="layer")
+        clipped = safe_join(out_dir, f"{layer}_3857.geojson")
+        mask_tif = safe_join(out_dir, f"{layer}_mask.tif")
+        mask_png = safe_join(out_dir, f"{layer}.png")
         clipped.unlink(missing_ok=True)  # ogr2ogr refuses to overwrite GeoJSON
         commands.append(gdal_ops.run(gdal_ops.reproject_argv(source, clipped, grid)))
         commands.append(gdal_ops.run(gdal_ops.rasterize_argv(clipped, mask_tif, grid, all_touched=name in LINE_LAYERS)))

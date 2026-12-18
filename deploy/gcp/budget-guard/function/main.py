@@ -23,14 +23,24 @@ def stop_billing(cloud_event):
     if cost < kill_at:
         return
 
+    # A space after a comma ("proj-a, proj-b") must not become part of the project id.
+    projects = [p.strip() for p in os.environ["GUARDED_PROJECTS"].split(",") if p.strip()]
     billing = discovery.build("cloudbilling", "v1", cache_discovery=False)
-    for project in [p for p in os.environ["GUARDED_PROJECTS"].split(",") if p]:
+    failed: list[str] = []
+    for project in projects:
         name = f"projects/{project}"
-        if not billing.projects().getBillingInfo(name=name).execute().get("billingEnabled"):
-            print(f"{project}: billing already off")
-            continue
-        if dry_run:
-            print(f"DRY RUN: would unlink billing from {project}")
-            continue
-        billing.projects().updateBillingInfo(name=name, body={"billingAccountName": ""}).execute()
-        print(f"{project}: billing unlinked")
+        try:
+            if not billing.projects().getBillingInfo(name=name).execute().get("billingEnabled"):
+                print(f"{project}: billing already off")
+                continue
+            if dry_run:
+                print(f"DRY RUN: would unlink billing from {project}")
+                continue
+            billing.projects().updateBillingInfo(name=name, body={"billingAccountName": ""}).execute()
+            print(f"{project}: billing unlinked")
+        except Exception as exc:  # noqa: BLE001 - one project's API error must not skip the rest
+            # The trigger retries (RETRY_POLICY_RETRY). Projects already unlinked no-op on the next pass.
+            print(f"{project}: billing unlink failed: {exc}")
+            failed.append(project)
+    if failed:
+        raise RuntimeError(f"billing unlink failed for: {', '.join(failed)}")

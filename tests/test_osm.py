@@ -141,6 +141,53 @@ def test_an_osm_base_cut_off_by_the_read_is_no_timestamp(tmp_path: Path) -> None
     assert osm.osm_timestamp(extract) is None
 
 
+def test_extract_layers_does_not_unlink_outside_out_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """extract_layers joins the layer name under out_dir and unlinks that path before ogr2ogr.
+
+    _preset rejects an unknown name first. With that allowlist stubbed, a name that leaves out_dir
+    must still be refused before anything outside is deleted.
+    """
+    from argus_cortex.fs import PathRefused
+
+    from argus_atlas.models import GdalCommand
+
+    outside = tmp_path / "secret.geojson"
+    outside.write_text("keep")
+    out = tmp_path / "osm"
+    out.mkdir()
+    monkeypatch.setattr(osm, "_preset", lambda name: osm.LAYER_PRESETS["water"])
+    monkeypatch.setattr(
+        osm.gdal_ops,
+        "run",
+        lambda argv: GdalCommand(tool=str(argv[0]), argv=[str(arg) for arg in argv]),
+    )
+    refused = False
+    try:
+        osm.extract_layers(out / "extract.osm", out, ["../secret"], 14)
+    except PathRefused:
+        refused = True
+    assert outside.read_text() == "keep"
+    assert refused
+
+
+def test_extract_layers_keeps_a_known_layer_inside_out_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from argus_atlas.models import GdalCommand
+
+    captured: list[Path] = []
+
+    def fake_run(argv: list[str]) -> GdalCommand:
+        captured.extend(Path(str(arg)) for arg in argv)
+        return GdalCommand(tool=str(argv[0]), argv=[str(arg) for arg in argv])
+
+    monkeypatch.setattr(osm.gdal_ops, "run", fake_run)
+    out = tmp_path / "osm"
+    out.mkdir()
+    written, _commands = osm.extract_layers(out / "extract.osm", out, ["water"], 14)
+    assert written["water"].name == "water.geojson"
+    assert written["water"].is_relative_to(out.resolve())
+    assert any(path.name == "water.geojson" and path.is_relative_to(out.resolve()) for path in captured)
+
+
 def test_a_layer_is_empty_below_its_min_zoom() -> None:
     preset = osm.LayerPreset("polygon", "multipolygons", {0: {"natural": ["water"]}, 10: {"natural": None}}, min_zoom=8)
     assert preset.tags_for(5) == {} and preset.tags_for(7) == {}

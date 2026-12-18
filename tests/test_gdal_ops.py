@@ -149,3 +149,39 @@ def test_the_dem_fill_reaches_gdalwarp_exactly(tmp_path: Path) -> None:
 
     for fill in (0.0, -9999.0, 1234567.0, -3.4028234663852886e38):
         assert init_dest(fill) == fill
+
+
+def test_strip_aux_removes_only_the_sidecar_next_to_the_png(tmp_path: Path) -> None:
+    png = tmp_path / "hillshade.png"
+    png.write_bytes(b"png")
+    aux = tmp_path / "hillshade.png.aux.xml"
+    aux.write_text("<PAMDataset/>")
+    gdal_ops.strip_aux(png)
+    assert png.is_file() and not aux.exists()
+
+
+def test_strip_aux_removes_the_sidecar_of_a_hidden_part(tmp_path: Path) -> None:
+    """Crops and stamps use ``.<name>.part``. That leading dot is a real temp name, not a traversal."""
+    part = tmp_path / ".fantasy.tif.part"
+    part.write_bytes(b"tif")
+    aux = tmp_path / ".fantasy.tif.part.aux.xml"
+    aux.write_text("<PAMDataset/>")
+    gdal_ops.strip_aux(part)
+    assert part.is_file() and not aux.exists()
+
+
+def test_strip_aux_does_not_unlink_when_the_name_is_dotdot(tmp_path: Path) -> None:
+    """strip_aux builds ``<name>.aux.xml`` beside *path*. A final component of ``..`` must not pick a file."""
+    from argus_cortex.fs import PathRefused
+
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    victim = nested / "...aux.xml"  # ".." + ".aux.xml"
+    victim.write_text("keep")
+    refused = False
+    try:
+        gdal_ops.strip_aux(nested / "..")
+    except PathRefused:
+        refused = True
+    assert victim.read_text() == "keep"
+    assert refused

@@ -15,7 +15,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
-from argus_cortex.fs import PathRefused, safe_name
+from argus_cortex.fs import PathRefused, safe_basename, safe_join, safe_name
 
 from argus_atlas.models import COMPOSITE_KIND, SIDECAR_NAME, AtlasError, JobDigest, JobSidecar
 
@@ -152,6 +152,19 @@ def _fresh_copy(sidecar: JobSidecar, job_id: str) -> JobSidecar:
     )
 
 
+def _stored_file(directory: Path, stored_path: str) -> Path | None:
+    """The file *stored_path* names inside *directory*, or None if it is missing or leaves that directory.
+
+    A sidecar path is data. Taking ``Path.name`` still lets ``..`` through, and a symlink of that
+    name can resolve outside the directory; both are refused before anything reads the file.
+    """
+    try:
+        path = safe_join(directory, safe_basename(stored_path))
+    except PathRefused:
+        return None
+    return path if path.is_file() else None
+
+
 class JobStore:
     """All jobs under one root; ids only, never paths."""
 
@@ -192,20 +205,17 @@ class JobStore:
             ref = self.load(job_id).controls.get(kind)
             if ref is None:
                 raise AtlasError(f"unknown preview kind {kind!r}: not a control of job {job_id!r}")
-            name = Path(ref.path).name
-        path = self.dir(job_id) / name
-        return path if path.is_file() else None
+            name = ref.path
+        return _stored_file(self.dir(job_id), name)
 
     def archive_path(self, job_id: str) -> Path | None:
         sidecar = self.load(job_id)
         if sidecar.tiles is None:
             return None
-        path = self.dir(job_id) / Path(sidecar.tiles.archive.path).name
-        return path if path.is_file() else None
+        return _stored_file(self.dir(job_id), sidecar.tiles.archive.path)
 
     def labels_path(self, job_id: str) -> Path | None:
         sidecar = self.load(job_id)
         if sidecar.labels is None:
             return None
-        path = self.dir(job_id) / Path(sidecar.labels.file.path).name
-        return path if path.is_file() else None
+        return _stored_file(self.dir(job_id), sidecar.labels.file.path)

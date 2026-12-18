@@ -30,6 +30,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import structlog
+from argus_cortex.fs import safe_join, safe_name
 
 from argus_atlas import gdal_ops
 from argus_atlas.hashing import sha256_file
@@ -254,7 +255,7 @@ def extract_layers(osm: Path, out_dir: Path, layers: list[str], zoom: int) -> tu
         if zoom < preset.min_zoom:
             logger.info("osm.layer_skipped", layer=name, zoom=zoom, min_zoom=preset.min_zoom)
             continue
-        dst = out_dir / f"{name}.geojson"
+        dst = safe_join(out_dir, f"{safe_name(name, label='OSM layer')}.geojson")
         dst.unlink(missing_ok=True)
         commands.append(gdal_ops.run(gdal_ops.osm_layer_argv(osm, dst, preset.osm_layer, where_clause(name, zoom))))
         written[name] = dst

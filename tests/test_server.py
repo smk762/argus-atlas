@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from argus_atlas import __version__
 from argus_atlas.backends.base import BackendStatus
 from argus_atlas.jobs import JobStore
-from argus_atlas.models import BBox, FileRef, Grid, JobSidecar
+from argus_atlas.models import BBox, FileRef, Grid, JobSidecar, LabelsRecord, TilesRecord
 from argus_atlas.png import write_png
 from argus_atlas.server import create_app
 from tests.conftest import HAS_GDAL, requires_gdal
@@ -519,3 +519,68 @@ def test_tiles_reads_the_job_only_once_claimed(roots: dict[str, Path], monkeypat
     purges = _purge_on_first_load(monkeypatch, c)
     assert c.post("/tiles", json={"job_id": "kept"}).status_code == 409  # not baked
     assert purges == [409] and (roots["jobs"] / "kept" / "job.json").is_file()
+
+
+def _digest() -> str:
+    return "ab" * 32
+
+
+def test_labels_route_serves_the_file_inside_the_job(client: TestClient, roots: dict[str, Path]) -> None:
+    """A labels file that stays in the job directory is the one the viewer route returns."""
+    sidecar = _seed_job(roots["jobs"])
+    job_dir = roots["jobs"] / sidecar.job_id
+    body = '{"type":"FeatureCollection","features":[]}\n'
+    (job_dir / "labels.geojson").write_text(body)
+    sidecar.labels = LabelsRecord(
+        source=FileRef(path="/data/places.geojson", sha256=_digest()),
+        scheme="osm",
+        zoom=11,
+        cutoff="city",
+        count=0,
+        file=FileRef(path="labels.geojson", sha256=_digest()),
+        completed_at="2026-10-17T00:00:00+00:00",
+    )
+    JobStore(roots["jobs"]).save(sidecar)
+    resp = client.get("/jobs/seeded/labels")
+    assert resp.status_code == 200 and resp.text == body
+
+
+def test_artifact_routes_do_not_follow_a_symlink_out_of_the_job(client: TestClient, roots: dict[str, Path]) -> None:
+    """GET /jobs/{id}/labels (and the preview and archive routes) read JobStore paths.
+
+    A job.json can name labels.geojson, and that name can be a symlink to a file outside the job
+    directory. The route must not return that file.
+    """
+    sidecar = _seed_job(roots["jobs"])
+    job_dir = roots["jobs"] / sidecar.job_id
+    secret = roots["jobs"].parent / "outside.txt"
+    secret.write_text("OUTSIDE")
+    for name in ("hillshade.png", "labels.geojson", "fantasy.pmtiles"):
+        path = job_dir / name
+        path.unlink(missing_ok=True)
+        path.symlink_to(secret)
+    sidecar.labels = LabelsRecord(
+        source=FileRef(path="/data/places.geojson", sha256=_digest()),
+        scheme="osm",
+        zoom=11,
+        cutoff="city",
+        count=1,
+        file=FileRef(path="labels.geojson", sha256=_digest()),
+        completed_at="2026-10-17T00:00:00+00:00",
+    )
+    sidecar.tiles = TilesRecord(
+        archive=FileRef(path="fantasy.pmtiles", sha256=_digest()),
+        min_zoom=9,
+        max_zoom=11,
+        native_zoom=11,
+        n_tiles=1,
+        tiler="gdal2tiles.py",
+        packer="pmtiles",
+        completed_at="2026-10-17T00:00:00+00:00",
+    )
+    JobStore(roots["jobs"]).save(sidecar)
+    for url in ("/jobs/seeded/labels", "/jobs/seeded/preview/hillshade", "/jobs/seeded/archive"):
+        resp = client.get(url)
+        assert resp.status_code == 404, url
+        assert "OUTSIDE" not in resp.text
+    assert secret.read_text() == "OUTSIDE"

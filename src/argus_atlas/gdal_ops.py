@@ -19,6 +19,7 @@ import subprocess
 from pathlib import Path
 
 import structlog
+from argus_cortex.fs import PathRefused, safe_join
 
 from argus_atlas.models import CRS, AtlasError, GdalCommand, Grid
 
@@ -723,6 +724,11 @@ def mosaic_vrt_argv(sources: list[Path], dst_vrt: Path) -> list[str]:
 def strip_aux(path: Path) -> None:
     """Remove the ``.aux.xml`` sidecar GDAL writes next to a PNG, so the model
     inputs really carry no georeferencing — ``job.json`` is the only authority."""
-    aux = path.with_name(path.name + ".aux.xml")
+    # ``.name.part`` temps are real filenames here, so a leading dot stays legal. ``.`` and ``..``
+    # do not: ``..`` + ``.aux.xml`` is ``...aux.xml``, which with_name would delete.
+    base = path.name
+    if base in {".", ".."}:
+        raise PathRefused("filename: is not a safe name")
+    aux = safe_join(path.parent, f"{base}.aux.xml")
     if aux.exists():
         aux.unlink()

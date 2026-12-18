@@ -109,6 +109,26 @@ def test_seam_templates_mask_the_latent(name: str) -> None:
     assert knobs == ("$sampler", "$scheduler"), "the recipe's sampler and scheduler reach the graph"
 
 
+EXAMPLE_RECIPES = sorted(
+    p
+    for p in (Path(__file__).parents[1] / "examples" / "recipes").glob("*.json")
+    if "checkpoint" in json.loads(p.read_text("utf-8"))  # the rest are the workflow graphs they name
+)
+
+
+@pytest.mark.parametrize("path", EXAMPLE_RECIPES, ids=lambda p: p.stem)
+def test_example_recipes_load_and_their_workflow_is_a_seam_graph(path: Path) -> None:
+    recipe, _ = load_recipe(path, allow_path=True)
+    assert recipe.name == path.stem, "a bare --recipe name finds the file of the same name"
+    graph = json.loads(recipe_workflow(recipe, path).read_text("utf-8"))
+    used = placeholders_used(graph)
+    assert set(REQUIRED_PLACEHOLDERS) <= used and {"$seam_init", "$seam_mask"} <= used
+    assert ("$lora" in used) == (recipe.lora is not None)
+    sampler = next(n for n in graph.values() if n["class_type"] == "KSampler")
+    assert graph[sampler["inputs"]["latent_image"][0]]["class_type"] == "SetLatentNoiseMask"
+    assert (sampler["inputs"]["sampler_name"], sampler["inputs"]["scheduler"]) == ("$sampler", "$scheduler")
+
+
 def test_a_file_in_the_cwd_cannot_replace_the_packaged_template(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

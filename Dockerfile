@@ -71,5 +71,13 @@ ENV PATH="/opt/venv/bin:${PATH}" \
     ATLAS_DEM_DIR=/data/dem \
     ATLAS_MODELS_DIR=/data/models
 
+# Run as the base image's unprivileged `ubuntu` user (uid/gid 1000), never root.
+# compose.yaml still overrides it with your UID:GID. The data dirs are made and
+# owned here so a bare `docker run` (or a fresh named volume, which copies this
+# ownership) can write jobs and DEMs; a bind mount keeps its host ownership.
+RUN mkdir -p /data/out/atlas /data/dem /data/models \
+    && chown -R 1000:1000 /data/out /data/dem
+USER 1000:1000
+
 EXPOSE 8105
 CMD ["argus-atlas", "serve", "--port", "8105", "--cors"]

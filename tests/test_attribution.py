@@ -58,6 +58,18 @@ def test_a_dem_is_copernicus_only_when_its_provenance_vouches_for_these_bytes(tm
     assert attr.dem_source(_ref(dem)).key == attr.UNKNOWN
 
 
+def test_an_unreadable_or_non_object_manifest_is_an_unknown_source(tmp_path: Path) -> None:
+    dem = tmp_path / "strait.tif"
+    dem.write_bytes(b"heights")
+    layer = tmp_path / "water.geojson"
+    layer.write_text("{}")
+    for text in ("[" * 200_000, '["Copernicus GLO-30"]', '"openstreetmap"', "7"):  # too deep for json, or no object
+        dem.with_suffix(".json").write_text(text)
+        (tmp_path / "osm.json").write_text(text)
+        assert attr.dem_source(_ref(dem)).key == attr.UNKNOWN
+        assert attr.layer_source("water", _ref(layer)).key == attr.UNKNOWN
+
+
 def test_a_layer_is_osm_only_when_its_osm_json_lists_it(tmp_path: Path) -> None:
     layer = _osm_layer(tmp_path / "osm", "water", {"type": "FeatureCollection", "features": []})
     src = attr.layer_source("water", _ref(layer))
@@ -116,7 +128,8 @@ def _archive_metadata(path: Path) -> dict:
 @requires_gdal
 def test_tiles_and_mosaic_carry_copernicus_and_osm_attribution(dem: Path, tmp_path: Path, models_dir: Path) -> None:
     """A chunk block built from a Copernicus DEM and an OSM layer, labelled from Natural Earth, then mosaicked."""
-    from argus_atlas.chunks import chunk_job_id, parse_tile, run_chunk
+    from argus_atlas.chunk_pipeline import run_chunk
+    from argus_atlas.chunks import chunk_job_id, parse_tile
     from argus_atlas.cli import app
     from argus_atlas.jobs import load_sidecar
     from argus_atlas.labels import label_job

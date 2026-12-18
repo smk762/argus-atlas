@@ -204,6 +204,34 @@ def test_block_inputs_are_fetched_once(tmp_path: Path, monkeypatch: pytest.Monke
     assert calls == ["dem", "osm", "osm", "osm", "osm"]
 
 
+def test_block_osm_does_not_treat_an_outside_file_as_a_layer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A poisoned osm.json path is joined under the extract dir and stat'd. It must not count as the layer."""
+    from argus_atlas import blocks
+
+    bbox = mercator_to_bbox(*tile_bounds(Z, X0, Y0))
+    secret = tmp_path / "secret.geojson"
+    secret.write_text("secret")
+    osm_dir = tmp_path / "osm"
+    osm_dir.mkdir()
+    manifest = {
+        "bbox": bbox.as_text(),
+        "zoom": 14,
+        "layers": {"water": {"path": "../secret.geojson"}},
+        "skipped": [],
+    }
+    (osm_dir / "osm.json").write_text(json.dumps(manifest))
+    calls: list[list[str]] = []
+
+    def fake_osm(box, out, layers, zoom, **kwargs):  # noqa: ANN001, ANN003, ANN202
+        calls.append(list(layers))
+        return {"fetched": True}
+
+    monkeypatch.setattr("argus_atlas.osm.fetch_osm", fake_osm)
+    blocks.block_osm(bbox, tmp_path, ["water"], 14, url="x")
+    assert calls == [["water"]]
+    assert secret.read_text() == "secret"
+
+
 def test_ascii_grid_nodata_reads_as_no_land(tmp_path: Path) -> None:
     from argus_atlas.blocks import _read_ascii_grid
 

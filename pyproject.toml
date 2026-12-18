@@ -61,30 +61,31 @@ classifiers = [
 ]
 dependencies = [
     # 0.6+: argus_cortex.gpu_broker (argus-iris leases; [remote] = httpx, [yaml] = the tenant manifest).
-    "argus-cortex[remote,yaml]>=0.14,<0.15",
+    "argus-cortex[remote,yaml]>=0.22.0,<0.23",
     "pydantic>=2.7",
     "structlog>=24.0",
 ]
 
 [project.optional-dependencies]
-server = ["fastapi>=0.110", "uvicorn>=0.27", "python-multipart>=0.0.7", "argus-cortex[server]>=0.14,<0.15"]
+server = ["fastapi>=0.110", "uvicorn>=0.27", "python-multipart>=0.0.7", "argus-cortex[server]>=0.22.0,<0.23"]
 cli = ["typer>=0.12", "rich>=13.0"]
 tiles = ["pmtiles>=3.3"]
 # httpx2 backs starlette's TestClient: starlette >=1.3 deprecated the httpx path
 # and raises when neither client is installed, so testing the server needs it.
-dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff==0.15.16", "httpx>=0.27", "httpx2>=2.7", "certifi>=2026.10.19"]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "hypothesis>=6.100", "ruff==0.15.16", "httpx>=0.27", "httpx2>=2.7", "certifi>=2026.10.19"]
 
 [project.scripts]
 argus-atlas = "argus_atlas.cli:app"
 
 [project.urls]
+Homepage = "https://dragonhound.dev/packages/atlas/"
+Documentation = "https://docs.dragonhound.dev/packages/atlas/"
+Demo = "https://atlas.dragonhound.dev/"
 Repository = "https://github.com/smk762/argus-atlas"
-Homepage = "https://github.com/smk762/argus-atlas#readme"
 Issues = "https://github.com/smk762/argus-atlas/issues"
 Changelog = "https://github.com/smk762/argus-atlas/blob/main/CHANGELOG.md"
-Demo = "https://github.com/smk762/argus-atlas#live-demo"
 "ComfyUI workflow" = "https://github.com/smk762/argus-atlas/blob/main/src/argus_atlas/templates/comfyui_sdxl_img2img_control.json"
-"Argus suite" = "https://github.com/smk762?tab=repositories&q=argus"
+"Argus suite" = "https://dragonhound.dev/#suite"
 
 [tool.hatch.version]
 source = "vcs"

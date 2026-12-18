@@ -21,6 +21,7 @@ import structlog
 from argus_cortex.timestamps import utc_now_iso
 
 from argus_atlas.backends.base import BakeBackend, BakeRequest, hash_model, make_dir_resolver
+from argus_atlas.chunks import is_bake_command
 from argus_atlas.georef import FANTASY_PNG, FANTASY_TIF, AlignmentError, stamp
 from argus_atlas.hashing import sha256_file
 from argus_atlas.jobs import CONTROL_STAGES, load_sidecar, save_sidecar
@@ -74,6 +75,8 @@ def run_bake(
         sidecar.recipe = None
     # A new bake replaces the timings of the last one; the control stages stay.
     timings = {k: v for k, v in sidecar.timings.items() if k in CONTROL_STAGES}
+    # Likewise its blend/crop commands: job.json records only the steps behind the current canvas and tile.
+    sidecar.commands = [c for c in sidecar.commands if not is_bake_command(c)]
     clock = [time.perf_counter()]
 
     def lap(stage: str) -> None:

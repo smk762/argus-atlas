@@ -6,6 +6,7 @@ build/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
+.hypothesis/
 # hatch-vcs writes this at build time (version derived from git tags)
 src/argus_atlas/_version.py
 # hatch_build.py writes the build's git commit here
@@ -25,3 +26,10 @@ data/*/*
 
 # Private names for the docs opsec gate (tests/test_rules.py); CI uses the OPSEC_DENYLIST secret. Never commit.
 .opsec-denylist
+
+# deploy/gcp: Terraform state, providers, build output and tfvars name your cloud account
+deploy/gcp/**/.terraform/
+deploy/gcp/**/.build/
+deploy/gcp/**/*.tfstate
+deploy/gcp/**/*.tfstate.*
+deploy/gcp/**/*.tfvars

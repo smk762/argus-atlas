@@ -86,10 +86,32 @@ class _SameHostAuthRedirect(urllib.request.HTTPRedirectHandler):
         return new
 
 
-_OPENER = urllib.request.build_opener(_SameHostAuthRedirect)
+def _http_only_opener(*handlers: urllib.request.BaseHandler) -> urllib.request.OpenerDirector:
+    """build_opener's handlers minus file:, ftp: and data:, so neither a URL nor a redirect opens those."""
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.ProxyHandler(),
+        urllib.request.UnknownHandler(),
+        urllib.request.HTTPHandler(),
+        urllib.request.HTTPSHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.HTTPErrorProcessor(),
+        *handlers,
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
+_OPENER = _http_only_opener(_SameHostAuthRedirect())
+
+
+def _require_http(url: str, what: str) -> None:
+    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+        raise SystemExit(f"{what} is not http(s): {url!r}")
 
 
 def fetch_json(url: str, token: str | None) -> dict:
+    _require_http(url, "metadata URL")
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
     if token:
         req.add_header("Authorization", f"Bearer {token}")
@@ -197,6 +219,8 @@ def download(url: str, dest: Path, token: str | None, expected_sha: str | None, 
     that drops mid-transfer is retried up to *attempts* times from where it
     stopped; an HTTP error is reported and stops the run.
     """
+    # the URL comes from Civitai's JSON
+    _require_http(url, "download URL")
     if token:
         url += ("&" if "?" in url else "?") + "token=" + urllib.parse.quote(token)
     part = dest.with_suffix(dest.suffix + ".part")

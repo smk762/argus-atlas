@@ -1,0 +1,7 @@
+project_id = "<your-project-id>"
+# region / zone: any with spot L4 capacity and your L4 quota
+# atlas_image = "ghcr.io/smk762/argus-atlas:0.5.0"
+# comfyui_ref = "<a ComfyUI tag or commit>"   # pin it, so two bakes of one recipe match
+
+# Bake scripts written for another machine can run unchanged if their paths exist here:
+# compat_links = { "/srv/maps" = "/mnt/data/atlas/jobs" }

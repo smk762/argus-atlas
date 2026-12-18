@@ -4,6 +4,39 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-18
+
+### Changed
+
+- **argus-cortex 0.16 → 0.22** (`>=0.22.0,<0.23`). Upgrading: cortex reads a root-owned suite file only as `root:argus` mode `640`,
+  refuses a world-writable GPU lock directory (move `/tmp/argus-gpu` to `/run/argus-gpu`), and sends the broker token
+  over plain `http://` only to loopback or a host in `ARGUS_PLAIN_HTTP_KEY_HOSTS`.
+- CI calls argus-ci at its `v1.0.0` release, pinned by commit SHA, instead of the moving `@v1` tag; Dependabot proposes each later argus-ci release as a PR.
+- **`DEVMODE` no longer turns on job deletion.** `compose.yaml` set `ATLAS_ALLOW_DELETE` from `DEVMODE` when it was unset, so a stack in dev mode for any other reason also opened `POST /purge` and `POST /purge/{id}`. Only `ATLAS_ALLOW_DELETE=1` enables them now. **Behaviour change:** a `.env` that relied on `DEVMODE` for purge must set `ATLAS_ALLOW_DELETE=1`.
+- README: the `ATLAS_ALLOW_*` flags enable features and do not authenticate callers; keep the port on a trusted network (compose binds `127.0.0.1`; pass `--host 127.0.0.1` to a bare `serve`).
+- `compose.yaml`: `serve` sets `ARGUS_PEER=atlas`, so `GET /health` reports the peer its `argus.peer` label names (it was `null`).
+- **README hero: Wellington at zoom 12, in every style.** The two-style Cook Strait strip (too small to read at that scale) is replaced by one frame of Wellington and the Wairarapa cut from the z12 tiles, `tolkien` shown first and the GLO-30 hillshade plus the six other styles in a collapsed block (`docs/img/wellington-*.jpg`). The docs handbook renders the group as a before/after slider with a style picker.
+- **argus-cortex 0.14 → 0.16**, pinned `>=0.16,<0.17`. `ARGUS_GPU_BROKER_URL` (and `ARGUS_GPU_BROKER_TOKEN`) is all the GPU broker needs: cortex selects the broker from the URL alone and finds `gpu-tenant.yaml` in the working directory or at `/app/gpu-tenant.yaml`, where the image ships it. Compose, `.env.example` and the README drop `ARGUS_GPU_COORDINATOR`, `ARGUS_GPU_TENANT` and `ARGUS_GPU_TENANT_MANIFEST`. **Behaviour change:** a host that set `ARGUS_GPU_BROKER_URL` without `ARGUS_GPU_COORDINATOR` now leases from the broker; set `ARGUS_GPU_COORDINATOR=none` to keep baking ungated. `.env.example` no longer lists `ARGUS_GPU_BROKER_FALLBACK` (it still works).
+
+### Added
+
+- **`deploy/gcp`: bake on a rented GPU.** Terraform for a spot NVIDIA L4 on Google Cloud running ComfyUI and the atlas image, with SSH through IAP only, weights synced from a private bucket, and work pushed to a bucket every 10 minutes so a preemption costs at most one chunk. An optional `budget-guard` module unlinks billing when a credit is spent. `publish_r2` copies finished jobs to a Cloudflare R2 bucket with a token kept in Secret Manager. Guide: `docs/cloud-bake.md` (#93).
+- **`fieldsheet` recipe: a quiet relief drape for operational maps** (#101). `examples/recipes/fieldsheet.json` and its workflow `fieldsheet-seam.json`: pale cream ground, olive-khaki woodland and blue-grey water, shaded by the hillshade, with no linework and none of the red, amber or green that status overlays use. Bake it with `--osm-layers water,forest`. The workflow builds its own init in ComfyUI from `$hillshade`, `$forest` and `$water` (the fixed composite palette kept forest green at any denoise low enough not to redraw the land), and the recipe paints at denoise 0.15, the highest at which a 1.5 km lake kept its outline. `docs/styles.md` has the trials. Every recipe in `examples/recipes/` is now tested to load and to name a seam workflow with the required placeholders.
+- **`GET /health` is the suite's `ServiceHealth`** (argus-cortex's `install_health`): `service_version`, `started_at`, `wire` (`atlas_version`), `capabilities`, `checks`, `build` and `peer` join the fields it already had (`status`, `service`, `version`, `read_only`, `commit`, `osm_allowed`, `delete_allowed`, `gdal`), which keep their names and meaning. `checks.gdal` is required, so `status` is `degraded` (still HTTP 200) when GDAL is missing; `checks.comfyui` appears only where baking is allowed and never degrades the service, since a broker grant may name another ComfyUI. `GET /health?checks=0` skips the checks, and the compose healthcheck uses it. The GDAL version is asked for at most every 30 s instead of on every request.
+- **The ComfyUI URL has a suite-wide name.** `COMFYUI_BASE_URL` still wins; unset or empty, atlas reads `ARGUS_COMFYUI_URL`, then the default (`argus_cortex.peers`). **Behaviour change:** a value that is not an absolute `http(s)` URL (no scheme, a query string) is now refused with a message naming the variable, where it used to fail at the first request; `off` means no ComfyUI.
+- **Suite settings file.** `ARGUS_GPU_BROKER_URL`, `ARGUS_GPU_BROKER_TOKEN` and `ARGUS_COMFYUI_URL` can live in `~/.config/argus/suite.env` (mode 600) instead of `.env`; the environment still wins. `compose.suite.yaml` mounts it read-only at `/etc/argus/suite.env` (opt-in with `COMPOSE_FILE`, since compose cannot make a bind mount optional).
+- The `serve` container carries the discovery labels `argus.peer: atlas`, `argus.service: argus-atlas`, `argus.health: /health` and `argus.port: "8105"`, which argus-iris's agents read.
+- `compose.yaml` marks the one-shot `atlas` CLI and the `test` container as not suite peers (`# nosemgrep: service-peer-label`), for argus-ci's `service-peer-label` rule.
+- **`argus-atlas serve` registers with the GPU broker at startup** (`gpu.keep_registered`, in the app's lifespan), re-registers every five minutes and signs off at shutdown, so argus-iris knows the tenant before its first bake. It never blocks startup: a down broker or an unusable `ARGUS_GPU_*` environment is logged and left to `doctor` and the bake. The CLI still registers with its first lease.
+- **Property-based tests** (Hypothesis, #131) for the tile maths and chunk addressing, the image metadata, the path root, the OSM tag filters and the multipart upload body, and a model-based test of the job store (create, bake, tile, copy, purge in any order). CI runs a fixed set of examples; a local run draws new ones, and `HYPOTHESIS_PROFILE=deep` runs thousands per test. `hypothesis` joins the `dev` extra.
+
+### Fixed
+
+- **A box that ends on a tile edge no longer takes in the next tile.** `mercator.tiles_covering` counted the tile across the edge whenever rounding put the box a few nanometres past it, so `tiles_covering(tile_bounds(z, x, y), z)` was often a 2x2 range and `block --bbox` with a box drawn on tile edges planned an extra row and column of chunks. A tile now counts when the box reaches more than a micrometre into it, the same rule as `mercator.intersects`. **Behaviour change:** a box that overlaps a tile by a micrometre or less no longer includes it.
+- **`metadata.read_png_payload` keeps to `dict | None`.** A text chunk under our key that is not a JSON object (unparseable, or a list or number) raised a JSON error or was returned as it was; the reader now falls back to the EXIF description, then `None`.
+- **`config.resolve_under_root` refuses a path it cannot resolve with `AtlasError`.** A `~user` for a user that does not exist, or a path through a symlink loop, raised a bare `RuntimeError`. A path that crosses a symlink loop is also resolved until it stops changing before the root check, since one pass could leave later links unfollowed on Python 3.11 and 3.12.
+- **A re-bake no longer stacks its blend and crop commands on the last bake's** in `job.json`'s `commands`. Like the timings, a new bake drops the previous bake's blend and crop commands and records its own; the control, seam and label commands stay.
+
 ## [0.5.0] - 2026-11-23
 
 ### Changed

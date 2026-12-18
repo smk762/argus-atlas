@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import ANY
 
 import pytest
 from fastapi.testclient import TestClient
 
 from argus_atlas import __version__
+from argus_atlas.backends.base import BackendStatus
 from argus_atlas.jobs import JobStore
-from argus_atlas.models import BBox, FileRef, Grid, JobSidecar
+from argus_atlas.models import BBox, FileRef, Grid, JobSidecar, LabelsRecord, TilesRecord
 from argus_atlas.png import write_png
 from argus_atlas.server import create_app
 from tests.conftest import HAS_GDAL, requires_gdal
@@ -52,12 +54,61 @@ def _seed_job(jobs_root: Path, job_id: str = "seeded") -> JobSidecar:
 
 
 def test_health(client: TestClient) -> None:
-    body = client.get("/health").json()
-    assert body["status"] == "ok" and body["service"] == "argus-atlas" and body["version"] == __version__
+    resp = client.get("/health")
+    body = resp.json()
+    assert resp.status_code == 200  # ok and degraded both answer 200
+    assert body["status"] == ("ok" if HAS_GDAL else "degraded")  # GDAL is the one required dependency
+    assert body["service"] == "argus-atlas" and body["version"] == __version__
     assert body["read_only"] is True  # baking disabled by default
     assert body["osm_allowed"] is False  # and so is fetching OSM from the server
     assert "commit" in body
     assert (body["gdal"] is None) is (not HAS_GDAL)
+
+
+def test_health_is_a_service_health_that_keeps_atlas_fields(client: TestClient) -> None:
+    from argus_cortex.service import ServiceHealth
+
+    from argus_atlas.models import ATLAS_VERSION
+
+    body = client.get("/health").json()
+    health = ServiceHealth.model_validate(body)
+    assert health.service == "argus-atlas" and health.read_only is True
+    assert health.wire == {"atlas_version": ATLAS_VERSION}
+    assert health.checks["gdal"].required and health.checks["gdal"].ok is HAS_GDAL
+    assert "comfyui" not in health.checks  # baking is off: the backend is not this host's dependency
+    # Every field /health had before the contract is still top-level, with the same type.
+    for name in ("status", "service", "version", "commit", "read_only", "osm_allowed", "delete_allowed", "gdal"):
+        assert name in body, name
+    assert body["delete_allowed"] is False and isinstance(body["read_only"], bool)
+
+
+def test_health_without_checks_asks_no_dependency(roots: dict[str, Path]) -> None:
+    probes: list[str] = []
+
+    class Probed(FakeBackend):
+        def probe(self):  # noqa: ANN202
+            probes.append("probe")
+            return super().probe()
+
+    app = create_app(jobs_dir=roots["jobs"], dem_dir=roots["dem"], allow_bake=True, backend_factory=Probed)
+    c = TestClient(app)
+    shallow = c.get("/health?checks=0")
+    assert shallow.status_code == 200 and shallow.json()["checks"] == {} and probes == []
+    assert shallow.json()["status"] == "ok" and shallow.json()["read_only"] is False
+    full = c.get("/health").json()
+    assert full["checks"]["comfyui"] == {"ok": True, "detail": "0.0", "latency_ms": ANY, "required": False}
+
+
+def test_an_unreachable_comfyui_never_degrades_health_or_names_its_address(roots: dict[str, Path]) -> None:
+    class Down(FakeBackend):
+        def probe(self):  # noqa: ANN202
+            return BackendStatus(name=self.name, reachable=False, detail="http://comfy.invalid:8188 refused")
+
+    c = TestClient(create_app(jobs_dir=roots["jobs"], dem_dir=roots["dem"], allow_bake=True, backend_factory=Down))
+    resp = c.get("/health")
+    assert resp.status_code == 200 and "comfy.invalid" not in resp.text
+    assert resp.json()["checks"]["comfyui"]["ok"] is False
+    assert resp.json()["status"] == ("ok" if HAS_GDAL else "degraded")
 
 
 def test_osm_403_when_disabled_and_inputs_lists_dem_dir(client: TestClient, roots: dict[str, Path]) -> None:
@@ -421,13 +472,16 @@ def _purge_on_first_load(monkeypatch: pytest.MonkeyPatch, c: TestClient) -> list
 
     real_load = JobStore.load
     purges: list[int] = []
+    started = threading.Event()  # set before the purge runs, so a load inside it cannot start another
 
     def load(self: JobStore, job_id: str) -> JobSidecar:
         sidecar = real_load(self, job_id)
-        if not purges:
+        if not started.is_set():
+            started.set()
             t = threading.Thread(target=lambda: purges.append(c.post(f"/purge/{job_id}", json=CONFIRM).status_code))
             t.start()
             t.join(10)
+            assert not t.is_alive(), "the purge did not finish: the interleaving was not exercised"
         return sidecar
 
     monkeypatch.setattr(JobStore, "load", load)
@@ -465,3 +519,68 @@ def test_tiles_reads_the_job_only_once_claimed(roots: dict[str, Path], monkeypat
     purges = _purge_on_first_load(monkeypatch, c)
     assert c.post("/tiles", json={"job_id": "kept"}).status_code == 409  # not baked
     assert purges == [409] and (roots["jobs"] / "kept" / "job.json").is_file()
+
+
+def _digest() -> str:
+    return "ab" * 32
+
+
+def test_labels_route_serves_the_file_inside_the_job(client: TestClient, roots: dict[str, Path]) -> None:
+    """A labels file that stays in the job directory is the one the viewer route returns."""
+    sidecar = _seed_job(roots["jobs"])
+    job_dir = roots["jobs"] / sidecar.job_id
+    body = '{"type":"FeatureCollection","features":[]}\n'
+    (job_dir / "labels.geojson").write_text(body)
+    sidecar.labels = LabelsRecord(
+        source=FileRef(path="/data/places.geojson", sha256=_digest()),
+        scheme="osm",
+        zoom=11,
+        cutoff="city",
+        count=0,
+        file=FileRef(path="labels.geojson", sha256=_digest()),
+        completed_at="2026-10-17T00:00:00+00:00",
+    )
+    JobStore(roots["jobs"]).save(sidecar)
+    resp = client.get("/jobs/seeded/labels")
+    assert resp.status_code == 200 and resp.text == body
+
+
+def test_artifact_routes_do_not_follow_a_symlink_out_of_the_job(client: TestClient, roots: dict[str, Path]) -> None:
+    """GET /jobs/{id}/labels (and the preview and archive routes) read JobStore paths.
+
+    A job.json can name labels.geojson, and that name can be a symlink to a file outside the job
+    directory. The route must not return that file.
+    """
+    sidecar = _seed_job(roots["jobs"])
+    job_dir = roots["jobs"] / sidecar.job_id
+    secret = roots["jobs"].parent / "outside.txt"
+    secret.write_text("OUTSIDE")
+    for name in ("hillshade.png", "labels.geojson", "fantasy.pmtiles"):
+        path = job_dir / name
+        path.unlink(missing_ok=True)
+        path.symlink_to(secret)
+    sidecar.labels = LabelsRecord(
+        source=FileRef(path="/data/places.geojson", sha256=_digest()),
+        scheme="osm",
+        zoom=11,
+        cutoff="city",
+        count=1,
+        file=FileRef(path="labels.geojson", sha256=_digest()),
+        completed_at="2026-10-17T00:00:00+00:00",
+    )
+    sidecar.tiles = TilesRecord(
+        archive=FileRef(path="fantasy.pmtiles", sha256=_digest()),
+        min_zoom=9,
+        max_zoom=11,
+        native_zoom=11,
+        n_tiles=1,
+        tiler="gdal2tiles.py",
+        packer="pmtiles",
+        completed_at="2026-10-17T00:00:00+00:00",
+    )
+    JobStore(roots["jobs"]).save(sidecar)
+    for url in ("/jobs/seeded/labels", "/jobs/seeded/preview/hillshade", "/jobs/seeded/archive"):
+        resp = client.get(url)
+        assert resp.status_code == 404, url
+        assert "OUTSIDE" not in resp.text
+    assert secret.read_text() == "OUTSIDE"

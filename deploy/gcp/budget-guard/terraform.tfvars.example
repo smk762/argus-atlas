@@ -1,0 +1,9 @@
+billing_account_id  = "XXXXXX-XXXXXX-XXXXXX"
+ops_project_id      = "<ops-project-id>"
+guarded_project_ids = ["<bake-project-id>", "<ops-project-id>"] # ops last
+currency            = "USD"                                     # Billing > Account management
+credit_amount       = 300                                       # Billing > Credits, in that currency
+kill_at             = 270
+credit_start        = { year = 2026, month = 12, day = 1 }
+credit_end          = { year = 2027, month = 2, day = 28 }
+dry_run             = true

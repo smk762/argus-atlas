@@ -198,11 +198,20 @@ def test_multipart_names_cannot_break_out_of_their_header() -> None:
     assert body.count(b"\r\nContent-Type:") == 1
 
 
+def test_transport_refuses_a_non_http_base_url(tmp_path: Path) -> None:
+    from argus_atlas.backends.http import UrllibTransport
+
+    (tmp_path / "history").write_bytes(b"local file contents")
+    for base in (f"file://{tmp_path}", "ftp://comfy.invalid", "comfy.invalid:8188", "http://"):
+        with pytest.raises(BackendError, match="not an absolute http"):
+            UrllibTransport(base).get_bytes("/history")
+
+
 def test_transport_failures_are_backend_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     import http.client
     import urllib.error
-    import urllib.request
 
+    from argus_atlas.backends import http as http_backend
     from argus_atlas.backends.http import UrllibTransport
 
     transport = UrllibTransport("http://comfy.invalid:8188")
@@ -215,8 +224,8 @@ def test_transport_failures_are_backend_errors(monkeypatch: pytest.MonkeyPatch) 
 
     # The engine went away mid-response: an http.client error, neither URLError nor OSError.
     for exc in (http.client.IncompleteRead(b"par"), http.client.BadStatusLine("")):
-        monkeypatch.setattr(urllib.request, "urlopen", raising(exc))
-        with pytest.raises(BackendError, match="request to http://comfy.invalid:8188/history failed"):
+        monkeypatch.setattr(http_backend._OPENER, "open", raising(exc))
+        with pytest.raises(BackendError, match="ComfyUI GET /history failed"):
             transport.get_bytes("/history")
 
     class Unreadable(io.BytesIO):
@@ -224,9 +233,48 @@ def test_transport_failures_are_backend_errors(monkeypatch: pytest.MonkeyPatch) 
             raise ConnectionResetError("reset while reading the error body")
 
     error = urllib.error.HTTPError("http://comfy.invalid:8188/prompt", 502, "Bad Gateway", {}, Unreadable())  # type: ignore[arg-type]
-    monkeypatch.setattr(urllib.request, "urlopen", raising(error))
+    monkeypatch.setattr(http_backend._OPENER, "open", raising(error))
     with pytest.raises(BackendError, match="returned HTTP 502"):
         transport.post_json("/prompt", {})
+
+
+def test_a_transport_failure_never_echoes_the_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The base URL may carry credentials (userinfo, a broker grant's token): a failure names only the path."""
+    import urllib.error
+
+    from argus_atlas.backends import http as http_backend
+    from argus_atlas.backends.http import UrllibTransport
+
+    transport = UrllibTransport("https://user:s3cret@comfy.invalid:8188/grant?token=t0ken")
+
+    def refused(*_args: object, **_kwargs: object) -> None:
+        raise urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+
+    monkeypatch.setattr(http_backend._OPENER, "open", refused)
+    with pytest.raises(BackendError) as info:
+        transport.get_json("/history")
+    message = str(info.value)
+    assert "GET /history failed" in message
+    for secret in ("s3cret", "t0ken", "user:", "comfy.invalid"):
+        assert secret not in message, message
+
+
+@pytest.mark.parametrize("scheme", ["file", "ftp", "data"])
+def test_the_transport_opener_has_no_handler_for_other_schemes(scheme: str) -> None:
+    """Neither a URL nor a 30x redirect from the engine can make the transport open file:, ftp: or data:."""
+    import urllib.error
+    import urllib.request
+
+    from argus_atlas.backends import http as http_backend
+
+    handlers = {h for hs in http_backend._OPENER.handle_open.values() for h in hs}
+    assert not any(
+        isinstance(h, (urllib.request.FileHandler, urllib.request.FTPHandler, urllib.request.DataHandler))
+        for h in handlers
+    )
+    url = {"file": "file:///etc/passwd", "ftp": "ftp://127.0.0.1:9/x", "data": "data:,x"}[scheme]
+    with pytest.raises(urllib.error.URLError, match="unknown url type"):
+        http_backend._OPENER.open(urllib.request.Request(url), timeout=1)
 
 
 def test_a_model_that_cannot_be_read_is_a_backend_error(tmp_path: Path) -> None:
@@ -237,3 +285,58 @@ def test_a_model_that_cannot_be_read_is_a_backend_error(tmp_path: Path) -> None:
     (tmp_path / "dir.safetensors").mkdir()
     with pytest.raises(BackendError, match="cannot hash model 'dir.safetensors'"):
         hash_model(lambda name: tmp_path / name, "dir.safetensors")
+
+
+# --- where ComfyUI is: atlas's variable, the suite-wide one, the default ----------------------------------------
+
+
+def test_comfyui_url_order_is_override_own_variable_suite_variable_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    from argus_atlas import config
+
+    assert config.comfyui_url() == config.DEFAULT_COMFYUI_URL
+    monkeypatch.setenv("ARGUS_COMFYUI_URL", "http://suite.invalid:8188/")
+    assert config.comfyui_url() == "http://suite.invalid:8188"
+    monkeypatch.setenv("COMFYUI_BASE_URL", "http://own.invalid:8188")
+    assert config.comfyui_url() == "http://own.invalid:8188"  # atlas's own name still wins
+    assert config.comfyui_url("http://flag.invalid:8188") == "http://flag.invalid:8188"
+    monkeypatch.setenv("COMFYUI_BASE_URL", "")  # what compose's ${COMFYUI_BASE_URL:-} passes: unset
+    assert config.comfyui_url() == "http://suite.invalid:8188"
+
+
+def test_comfyui_url_comes_from_the_suite_file_when_the_environment_is_silent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from argus_atlas import config
+
+    suite = tmp_path / "suite.env"
+    suite.write_text("ARGUS_COMFYUI_URL=http://file.invalid:8188\n", encoding="utf-8")
+    suite.chmod(0o600)
+    monkeypatch.setenv("ARGUS_ENV_FILE", str(suite))
+    assert config.comfyui_url() == "http://file.invalid:8188"
+    monkeypatch.setenv("COMFYUI_BASE_URL", "http://own.invalid:8188")
+    assert config.comfyui_url() == "http://own.invalid:8188"
+
+
+@pytest.mark.parametrize("value", ["gpu-box:8188", "/comfy", "http://h.invalid:8188/?token=made-up"])
+def test_a_malformed_comfyui_url_is_refused_by_name_not_replaced_by_the_default(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    from argus_atlas import config
+    from argus_atlas.backends import backend_from_env
+    from argus_atlas.models import AtlasError
+
+    monkeypatch.setenv("COMFYUI_BASE_URL", value)
+    with pytest.raises(AtlasError) as refused:
+        config.comfyui_url()
+    assert "COMFYUI_BASE_URL" in str(refused.value) and value not in str(refused.value)
+    with pytest.raises(AtlasError):  # the CLI and GET /doctor report it as a configuration error
+        backend_from_env()
+
+
+def test_comfyui_turned_off_is_an_error_not_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    from argus_atlas import config
+    from argus_atlas.models import AtlasError
+
+    monkeypatch.setenv("ARGUS_COMFYUI_URL", "off")
+    with pytest.raises(AtlasError, match="turned off"):
+        config.comfyui_url()

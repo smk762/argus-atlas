@@ -9,20 +9,36 @@
 [![Python](https://img.shields.io/pypi/pyversions/argus-atlas.svg)](https://pypi.org/project/argus-atlas/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/smk762/argus-atlas/blob/main/LICENSE)
 [![CI](https://github.com/smk762/argus-atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/smk762/argus-atlas/actions/workflows/ci.yml)
+[![dragonhound.dev](https://img.shields.io/badge/dragonhound.dev-argus--atlas-1d5f74)](https://dragonhound.dev/packages/atlas/)
+[![Docs](https://img.shields.io/badge/docs-docs.dragonhound.dev-2a4a7a)](https://docs.dragonhound.dev/packages/atlas/)
+[![Live demo](https://img.shields.io/badge/live_demo-atlas.dragonhound.dev-8f6210)](https://atlas.dragonhound.dev/)
 
 Bake one georeferenced fantasy-map overlay from real terrain.
 
 `argus-atlas` warps a DEM into hillshade, slope, and land-mask control rasters with GDAL, restyles them through a diffusion backend with a cartography LoRA, stamps the painted pixels back onto the original geotransform, and cuts a PMTiles archive you can drape on a real map.
 
-![Cook Strait, New Zealand, baked as a block of z10 chunks in two styles: antique (top) and tolkien (bottom)](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/hero-cook-strait.jpg)
+![Tolkien: Wellington Harbour, the Hutt Valley and Lake Wairarapa, preset tolkien at denoise 0.7](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-tolkien.jpg)
 
-Cook Strait, New Zealand: the Marlborough Sounds on the left, Wellington and the Wairarapa on the right, as the [Realms demo](https://realms.dragonhound.dev) shows it. Each style is a block of 1024 px z10 chunks (`argus-atlas chunks`, 128 px seam margin, native zoom 12, 38 m/px) from Copernicus GLO-30 and OpenStreetMap layers, mosaicked into one tile set (`argus-atlas mosaic`). Juggernaut XL, no LoRA, 30 steps, cfg 6: preset `antique` at denoise 0.6 (top) and `tolkien` at 0.7 (bottom), seeds derived from each recipe and tile. Every chunk passed the alignment gate twice, once for its canvas and once for its crop, so coastlines run on across the seams and sit on the real ones when the layer is draped over a basemap.
+<details>
+<summary>The hillshade it was painted over, and six more styles on the same frame</summary>
+
+![Before: the Copernicus GLO-30 hillshade under the same frame](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-hillshade.jpg)
+![Antique: preset antique at denoise 0.6](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-antique.jpg)
+![Imhof: preset imhof at denoise 0.7](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-imhof.jpg)
+![Watercolor: preset watercolor at denoise 0.7](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-watercolor.jpg)
+![Pixel: preset pixel at denoise 0.7](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-pixel.jpg)
+![Minecraft: preset minecraft at denoise 0.85](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-minecraft.jpg)
+![Cyberpunk: preset cyberpunk at denoise 0.7](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/wellington-cyberpunk.jpg)
+
+</details>
+
+Wellington and the Wairarapa, cut from the Cook Strait block the [Realms demo](https://realms.dragonhound.dev) shows. Each style is a block of 1024 px z10 chunks (`argus-atlas chunks`, 128 px seam margin, native zoom 12, 38 m/px) from Copernicus GLO-30 and OpenStreetMap layers, mosaicked into one tile set (`argus-atlas mosaic`); this frame is the z12 tiles scaled to 1600 px. Juggernaut XL, no LoRA, 30 steps, cfg 6, seeds derived from each recipe and tile. The hillshade is GLO-30 rendered over the same frame the way `argus-atlas controls` does it (azimuth 315, altitude 45, z-factor 1.33 for the latitude). Every chunk passed the alignment gate twice, once for its canvas and once for its crop, so coastlines run on across the seams and sit on the real ones when the layer is draped over a basemap.
 
 **Status:** 0.x, pre-1.0: the CLI and `job.json` may still change between minor versions. Real AOIs pass the alignment gate, from single canvases (Lake Garda, October 2026) to blocks of seam-aware chunks (Cook Strait).
 
 **Docs:** [your first bake](https://github.com/smk762/argus-atlas/blob/main/docs/your-first-bake.md) on a GPU host · [styles](https://github.com/smk762/argus-atlas/blob/main/docs/styles.md) and the knobs that matter · [chunks, mosaics and place names](https://github.com/smk762/argus-atlas/blob/main/docs/chunks-and-mosaic.md) · [the alignment gate](https://github.com/smk762/argus-atlas/blob/main/docs/alignment-gate.md) · [relief and the z factor](https://github.com/smk762/argus-atlas/blob/main/docs/relief.md) · [data sources](https://github.com/smk762/argus-atlas/blob/main/docs/data-sources.md) · [CLI reference](https://github.com/smk762/argus-atlas/blob/main/docs/cli.md)
 
-Part of the [Argus suite](https://github.com/smk762?tab=repositories&q=argus).
+Part of the [Argus suite](https://dragonhound.dev/#suite).
 
 ## Why this exists
 
@@ -123,7 +139,7 @@ Open `jobs/sample/hillshade.png`. If the relief looks right, the georeferencing 
 | You have | Do this |
 |---|---|
 | **A local GPU with ComfyUI running** | `ATLAS_ALLOW_BAKE=1 argus-atlas bake ./jobs/sample --checkpoint ... --lora ...` as in the operator workflow below. The packaged ComfyUI workflow template is the starting graph; drop in your own. |
-| **No GPU** | Run `controls` and `tiles` locally. A hosted notebook that runs the bake against a remote ComfyUI is planned (on the roadmap). |
+| **No GPU** | Run `controls` and `tiles` locally, and rent a GPU for the bake: [`deploy/gcp`](https://github.com/smk762/argus-atlas/tree/main/deploy/gcp) is Terraform for a spot L4 on Google Cloud, with a budget guard so a new account's welcome credit can pay for it ([Baking on a rented GPU](https://github.com/smk762/argus-atlas/blob/main/docs/cloud-bake.md)). |
 | **ComfyUI, and you want to own the graph** | Start from `src/argus_atlas/templates/comfyui_sdxl_img2img_control.json`, keep the `$placeholders`, and point `ATLAS_WORKFLOW` at your copy. `bake` submits it, then stamps and gates the result. A standalone command for stamping a PNG painted outside atlas is on the roadmap. |
 
 ## Where it sits in the Argus suite
@@ -181,7 +197,8 @@ argus-atlas tiles ./jobs/aoi-1 --out ./jobs/aoi-1/fantasy.pmtiles
 # Print the sidecar: geotransform, canvas, hashes, GDAL argv, bake params.
 argus-atlas inspect ./jobs/aoi-1
 
-# Thin HTTP wrapper for argus-studio. --host defaults to 0.0.0.0;
+# Thin HTTP wrapper for argus-studio. --host defaults to 0.0.0.0 (what the
+# container needs); on a bare host pass --host 127.0.0.1 as here.
 # --allow-bake overrides ATLAS_ALLOW_BAKE for this process.
 argus-atlas serve --host 127.0.0.1 --port 8105 --cors
 
@@ -236,16 +253,18 @@ The starter template names an SDXL depth ControlNet model directly; replace that
 
 ### GPU leases (argus-iris)
 
-Every bake holds a GPU lease from the suite's coordinator, set host-wide by `ARGUS_GPU_*` (unset means no gating, which is how atlas ran before). With `ARGUS_GPU_COORDINATOR=broker`, a bake asks [argus-iris](https://github.com/smk762/argus-iris) for a `batch` lease on `comfyui` (kind `bake`, declared in [`gpu-tenant.yaml`](gpu-tenant.yaml)) and sends its prompt to the ComfyUI the grant names, or to `COMFYUI_BASE_URL` when the grant names none. The lease covers the ComfyUI round trip only: controls, the gate, the crop and the tiles are GDAL work and hold no GPU.
+Every bake holds a GPU lease from the suite's coordinator, set host-wide by `ARGUS_GPU_*` (unset means no gating, which is how atlas ran before). With `ARGUS_GPU_BROKER_URL` set, a bake asks [argus-iris](https://github.com/smk762/argus-iris) for a `batch` lease on `comfyui` (kind `bake`, declared in [`gpu-tenant.yaml`](gpu-tenant.yaml)) and sends its prompt to the ComfyUI the grant names, or to `COMFYUI_BASE_URL` when the grant names none. The lease covers the ComfyUI round trip only: controls, the gate, the crop and the tiles are GDAL work and hold no GPU.
 
 `chunks` holds one lease for the whole block, taken when the first chunk is painted. Before each later chunk it checks whether the broker wants the GPU back. If it does, atlas releases the lease and queues again, pinned to the node the block started on so that one recipe is painted by one ComfyUI. A prompt already in ComfyUI runs to the end; nothing is killed. A refused or timed-out lease fails the bake with a message that says so. When iris can't be reached, the lease comes from `ARGUS_GPU_BROKER_FALLBACK`.
 
+The URL and the token are all atlas needs. argus-cortex reads the tenant and its kinds from `gpu-tenant.yaml` in the working directory or at `/app/gpu-tenant.yaml`, where the image ships it. `argus-atlas serve` registers the tenant with the broker at startup, keeps it registered, and signs off at shutdown, so iris knows atlas before its first bake; the CLI registers with its first lease. Startup never waits on the broker.
+
+`ARGUS_GPU_BROKER_URL`, `ARGUS_GPU_BROKER_TOKEN` and `ARGUS_COMFYUI_URL` are the same for every Argus service on a host, so they can be written once in the suite settings file, `~/.config/argus/suite.env` (mode 600; `python -m argus_cortex.settings --init` creates it), instead of in each repo's `.env`. argus-cortex reads the environment first and the file second, so a value set for atlas still wins. Under Compose, add [`compose.suite.yaml`](compose.suite.yaml) to mount the file read-only at `/etc/argus/suite.env` (`COMPOSE_FILE=compose.yaml:compose.suite.yaml` in `.env`); it is a separate file because a host without a suite file could not start with the mount in place.
+
 | Variable | Value |
 |---|---|
-| `ARGUS_GPU_COORDINATOR` | `broker` (or `lease`, `none`) |
-| `ARGUS_GPU_BROKER_URL` | `http://<GPU_HOST>:8120` |
+| `ARGUS_GPU_BROKER_URL` | `http://<GPU_HOST>:8120`; unset means no gating |
 | `ARGUS_GPU_BROKER_TOKEN` | the shared caller token (a secret: the host's `.env`, never a repo) |
-| `ARGUS_GPU_TENANT_MANIFEST` | `gpu-tenant.yaml` (the image ships it at `/app/gpu-tenant.yaml`, and compose sets that path) |
 | `ARGUS_GPU_BROKER_FALLBACK` | `lease` (default) or `none` |
 | `ARGUS_GPU_LEASE_TIMEOUT_S` | how long a lease may wait in the broker's queue (default 300 s); a background re-bake needs hours |
 | `ATLAS_GPU_PRIORITY` | the class atlas asks for: `batch` (default) or `background`, which queues behind every other tenant and runs on spare capacity |
@@ -270,7 +289,7 @@ The three failures new users hit, and what to do:
 | `--resolution` too fine, largest `--bbox` that fits is printed | Bounding box is too large for the 1536 cap at that ground resolution | Use the `--bbox` the message gives you, or drop `--resolution` and let `--long-side` choose the resolution. |
 | `doctor` shows `backend: comfyui — unreachable (...)`; `bake` fails with `ComfyUI request to <url> failed: ...` | Nothing listening on `COMFYUI_BASE_URL` | Start ComfyUI on the host, or pass `--comfyui-url`. Inside Compose the default reaches the host via `host.docker.internal`. |
 | `bake` exits 3 | `ATLAS_ALLOW_BAKE` is not `1` | Set it on purpose. The default is read-only so a demo box cannot be made to spend GPU time. |
-| `bake` fails with `the GPU broker refused the lease: …` or `no GPU lease in time: …` | `ARGUS_GPU_COORDINATOR=broker` and iris would not place the bake | Read the reason it gives; the bake is not retried. Unset `ARGUS_GPU_COORDINATOR` to bake without leases. |
+| `bake` fails with `the GPU broker refused the lease: …` or `no GPU lease in time: …` | `ARGUS_GPU_BROKER_URL` is set and iris would not place the bake | Read the reason it gives; the bake is not retried. Unset `ARGUS_GPU_BROKER_URL` (or set `ARGUS_GPU_COORDINATOR=none`) to bake without leases. |
 
 ## HTTP API
 
@@ -278,7 +297,7 @@ Port 8105, a peer of the other suite servers. CORS from `ATLAS_CORS_ORIGINS`, de
 
 | Method and path | Purpose |
 |---|---|
-| `GET /health` | status, service, version, read-only flag, `osm_allowed`, `delete_allowed`, GDAL version |
+| `GET /health` | the suite's `ServiceHealth` (argus-cortex): `status` (`ok`, or `degraded` when GDAL is missing; both HTTP 200), `service`, `version`, `started_at`, `wire` (`atlas_version`), `checks` (`gdal`, and `comfyui` where baking is allowed, which never degrades the service), `read_only`; plus atlas's own `commit`, `osm_allowed`, `delete_allowed` and `gdal` (the version). `?checks=0` skips the checks |
 | `GET /doctor` | GDAL version, ComfyUI reachability, bake-allowed flag |
 | `GET /presets` | the style presets `POST /bake/stream` accepts by name |
 | `GET /inputs` | what `POST /controls` may name: DEMs, vector files and OSM extracts under `ATLAS_DEM_DIR` |
@@ -309,10 +328,12 @@ Progress events on the bake stream, in order: `controls`, `generate`, `georefere
 | `ATLAS_OVERPASS_URL` | `https://overpass-api.de/api/interpreter` | Overpass endpoint for `osm`, `chunks` and `POST /osm` |
 | `ATLAS_RECIPES_DIR` | `/data/recipes` | Where `--recipe <name>` finds `<name>.json` |
 | `ATLAS_BACKEND` | `comfyui` | Backend key |
-| `COMFYUI_BASE_URL` | `http://host.docker.internal:8188` | ComfyUI on the compose host |
+| `COMFYUI_BASE_URL` | `http://host.docker.internal:8188` | ComfyUI on the compose host. Unset, the suite-wide `ARGUS_COMFYUI_URL` is used, then the default. A value that is not an absolute `http(s)` URL is refused, naming the variable |
 | `ATLAS_MODELS_DIR` | `/data/models` | Checkpoints and LoRAs, read-only, SHA256 recorded per job |
 | `ATLAS_WORKFLOW` | packaged template | API-format ComfyUI graph with `$placeholders` |
 | `ATLAS_CORS_ORIGINS` | `http://localhost:3000` | Browser origins |
+
+**The `ATLAS_ALLOW_*` flags switch features on; they do not authenticate callers.** The API has no token check, so with `ATLAS_ALLOW_BAKE`, `ATLAS_ALLOW_OSM` or `ATLAS_ALLOW_DELETE` set, anyone who can reach the port can spend GPU time, query Overpass or delete jobs. Set them only where the port is reachable from a trusted network: compose publishes it on `127.0.0.1` (`ATLAS_BIND`), and a bare `argus-atlas serve` should get `--host 127.0.0.1` unless something in front of it controls access.
 
 ## Install
 

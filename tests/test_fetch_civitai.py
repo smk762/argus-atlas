@@ -72,6 +72,26 @@ def test_redirect_keeps_the_token_only_on_the_same_https_origin(newurl: str, kee
     assert new is not None and new.has_header("Authorization") is keeps
 
 
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "data:,x"])
+def test_download_refuses_a_url_that_is_not_http(url: str, tmp_path: Path) -> None:
+    dest = tmp_path / "m.safetensors"
+    with pytest.raises(SystemExit, match="not http"):
+        script.download(url, dest, None, None, attempts=1)
+    assert not dest.exists() and not dest.with_suffix(".safetensors.part").exists()
+
+
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "data:,{}", "ftp://127.0.0.1:9/x.json"])
+def test_fetch_json_refuses_a_url_that_is_not_http(url: str) -> None:
+    with pytest.raises(SystemExit, match="not http"):
+        script.fetch_json(url, None)
+
+
+@pytest.mark.parametrize("scheme", ["file", "data", "ftp"])
+def test_the_opener_has_no_handler_for_other_schemes(scheme: str) -> None:
+    # a redirect goes through the same opener, so this is what stops one switching scheme
+    assert scheme not in script._OPENER.handle_open
+
+
 def _model(mid: int) -> dict:
     files = [{"name": f"m{mid}.safetensors", "downloadUrl": f"https://x/{mid}", "hashes": {}}]
     version = {"id": mid * 10, "name": "v1", "baseModel": "SDXL 1.0", "files": files}

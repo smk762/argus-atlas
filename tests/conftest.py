@@ -3,7 +3,8 @@
 GDAL is a system dependency. Tests that shell out to it are marked
 ``requires_gdal`` and *skip* when ``gdalinfo`` is absent — unless
 ``ATLAS_TEST_REQUIRE_GDAL=1`` (set in CI), in which case they run and fail
-loudly, so a CI runner that lost its gdal-bin can't silently pass.
+loudly, so a CI runner that lost its gdal-bin can't silently pass. CI has no GPU and no ComfyUI: bakes paint
+with ``tests/fakebackend.py``'s ``FakeBackend``.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from hypothesis import settings as _hyp
 
 from argus_atlas.models import BBox, JobSidecar
 
@@ -26,6 +28,14 @@ requires_gdal = pytest.mark.skipif(
     reason="GDAL not installed (set ATLAS_TEST_REQUIRE_GDAL=1 to fail instead of skipping)",
 )
 
+# Property tests (hypothesis): CI runs a fixed set of examples, so a red run is the same run on a re-try and a
+# green one doesn't hide a flake behind luck; a local run explores new ones. HYPOTHESIS_PROFILE=deep hunts
+# (thousands of examples per test) when the tile maths, a parser or the job store changes.
+_hyp.register_profile("ci", derandomize=True, deadline=None, print_blob=True, database=None)
+_hyp.register_profile("dev", deadline=None)
+_hyp.register_profile("deep", deadline=None, max_examples=3000)
+_hyp.load_profile(os.environ.get("HYPOTHESIS_PROFILE") or ("ci" if os.environ.get("CI") else "dev"))
+
 # An AOI well inside the synthetic DEM (lon 10..10.2, lat 45..45.1).
 TEST_BBOX = BBox(west=10.02, south=45.01, east=10.18, north=45.09)
 # Small canvas so the GDAL round-trips stay fast.
@@ -36,10 +46,14 @@ TEST_LONG_SIDE = 256
 def _isolate_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pin every ATLAS_* knob off so an operator shell can't flip the defaults under test.
 
-    ARGUS_GPU_COORDINATOR too: a host set to ``broker`` would otherwise send the ComfyUI tests to iris.
+    ARGUS_GPU_* too: a host set to the broker (``ARGUS_GPU_BROKER_URL`` alone selects it) would otherwise send the
+    ComfyUI tests to iris.
     """
     for name in (
         "ARGUS_GPU_COORDINATOR",
+        "ARGUS_GPU_BROKER_URL",
+        "ARGUS_GPU_TENANT",
+        "ARGUS_GPU_TENANT_MANIFEST",
         "ATLAS_GPU_PRIORITY",
         "ATLAS_ALLOW_BAKE",
         "ATLAS_JOBS_DIR",
@@ -50,8 +64,14 @@ def _isolate_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "ATLAS_BACKEND",
         "ATLAS_CORS_ORIGINS",
         "COMFYUI_BASE_URL",
+        "ARGUS_COMFYUI_URL",
     ):
         monkeypatch.delenv(name, raising=False)
+    # A developer's suite file (~/.config/argus/suite.env) is never read by the tests.
+    monkeypatch.setenv("ARGUS_ENV_FILE", "off")
+    # A closed local port: the default (host.docker.internal) hangs where the host drops the packets, and is a real
+    # ComfyUI where it doesn't.
+    monkeypatch.setattr("argus_atlas.config.DEFAULT_COMFYUI_URL", "http://127.0.0.1:9")
 
 
 def _skip_without_gdal() -> None:

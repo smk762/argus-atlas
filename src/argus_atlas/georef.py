@@ -10,6 +10,10 @@ the sidecar's. The **alignment gate** then re-reads the GeoTIFF with
 
 On failure the PNG is kept, no ``fantasy.tif`` is left behind, and
 :class:`AlignmentError` says which check failed.
+
+The grid comes first: :func:`~argus_atlas.controls.plan_grid` plans it and ``job.json`` records it before
+generation. Never read georeferencing back from the PNG, and never resample the painted image to "make it fit":
+a size mismatch is a failed gate.
 """
 
 from __future__ import annotations

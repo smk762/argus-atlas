@@ -25,6 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import structlog
+from argus_cortex.fs import PathRefused, safe_join
 from pydantic import BaseModel
 
 from argus_atlas import gdal_ops
@@ -224,6 +225,19 @@ def plan_block(
     )
 
 
+def _layer_present(out: Path, rec: object) -> bool:
+    """Whether a manifest layer record names a file that stays inside *out*."""
+    if not isinstance(rec, dict):
+        return False
+    rel = rec.get("path", "")
+    if not isinstance(rel, str):
+        return False
+    try:
+        return safe_join(out, rel).is_file()
+    except PathRefused:
+        return False
+
+
 def _manifest(path: Path) -> dict | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -293,7 +307,7 @@ def block_osm(bbox: BBox, inputs: Path, layers: list[str], zoom: int, *, url: st
     if previous and covering is not None:
         written = previous.get("layers") or {}
         skipped = previous.get("skipped") or []
-        have = {n for n, rec in written.items() if (out / rec.get("path", "")).is_file()}
+        have = {n for n, rec in written.items() if _layer_present(out, rec)}
         if set(layers) <= have | set(skipped):
             if log:
                 log(f"osm: reusing {out}")
@@ -325,7 +339,8 @@ def run_block(
     Done chunks are skipped with *controls_only* too: rebuilding their controls would
     replace the sidecar that publishes their crop to the neighbours.
     """
-    from argus_atlas.chunks import parse_tile, run_chunk
+    from argus_atlas.chunk_pipeline import run_chunk
+    from argus_atlas.chunks import parse_tile
     from argus_atlas.labels import label_job
 
     todo = plan.todo

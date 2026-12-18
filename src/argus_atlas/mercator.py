@@ -15,6 +15,9 @@ from argus_atlas.models import MAX_LATITUDE, MAX_ZOOM, ZOOM_SPAN, BBox
 EARTH_RADIUS = 6378137.0
 ORIGIN_SHIFT = math.pi * EARTH_RADIUS  # 20037508.342789244
 TILE_SIZE = 256
+# Metres. Two extents that share an edge do not overlap: float noise on the edge is far below this, and a
+# micrometre is far below any pixel.
+EDGE_EPS = 1e-6
 
 
 def lonlat_to_mercator(lon: float, lat: float) -> tuple[float, float]:
@@ -94,7 +97,12 @@ def tile_bounds(z: int, x: int, y: int, tile_size: int = TILE_SIZE) -> tuple[flo
 
 def tiles_covering(bounds: tuple[float, float, float, float], z: int) -> tuple[int, int, int, int]:
     """Inclusive XYZ index range ``(xmin, ymin, xmax, ymax)`` of the tiles that
-    cover *bounds* at zoom *z*."""
+    cover *bounds* at zoom *z*.
+
+    A tile counts when *bounds* reaches more than :data:`EDGE_EPS` metres into it (what :func:`intersects`
+    asks), so bounds that end on a tile edge stop at that tile: ``tile_bounds`` and a lon/lat round trip land
+    a few nanometres either side of the edge, which must not add the next row or column.
+    """
     xmin, ymin, xmax, ymax = bounds
     n = 1 << z
     size = 2 * ORIGIN_SHIFT / n
@@ -102,13 +110,15 @@ def tiles_covering(bounds: tuple[float, float, float, float], z: int) -> tuple[i
     def clamp(i: int) -> int:
         return max(0, min(n - 1, i))
 
-    tx0 = clamp(int(math.floor((xmin + ORIGIN_SHIFT) / size)))
-    tx1 = clamp(int(math.ceil((xmax + ORIGIN_SHIFT) / size)) - 1)
-    ty0 = clamp(int(math.floor((ORIGIN_SHIFT - ymax) / size)))
-    ty1 = clamp(int(math.ceil((ORIGIN_SHIFT - ymin) / size)) - 1)
+    tx0 = clamp(int(math.floor((xmin + ORIGIN_SHIFT + EDGE_EPS) / size)))
+    tx1 = clamp(int(math.ceil((xmax + ORIGIN_SHIFT - EDGE_EPS) / size)) - 1)
+    ty0 = clamp(int(math.floor((ORIGIN_SHIFT - ymax + EDGE_EPS) / size)))
+    ty1 = clamp(int(math.ceil((ORIGIN_SHIFT - ymin - EDGE_EPS) / size)) - 1)
     return tx0, ty0, max(tx0, tx1), max(ty0, ty1)
 
 
-def intersects(a: tuple[float, float, float, float], b: tuple[float, float, float, float], eps: float = 1e-6) -> bool:
+def intersects(
+    a: tuple[float, float, float, float], b: tuple[float, float, float, float], eps: float = EDGE_EPS
+) -> bool:
     """Whether two ``(xmin, ymin, xmax, ymax)`` boxes overlap by more than *eps*."""
     return a[0] < b[2] - eps and b[0] < a[2] - eps and a[1] < b[3] - eps and b[1] < a[3] - eps

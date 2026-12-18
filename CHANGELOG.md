@@ -4,6 +4,8 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-18
+
 ### Changed
 
 - **argus-cortex 0.16 → 0.22** (`>=0.22.0,<0.23`). Upgrading: cortex reads a root-owned suite file only as `root:argus` mode `640`,

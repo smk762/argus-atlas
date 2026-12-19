@@ -46,6 +46,10 @@ EXIT_REFUSED = 3
 def _cli(verbose: bool = Option(False, "--verbose", "-v", help="Show info/debug logs")) -> None:
     level = logging.DEBUG if verbose else logging.WARNING
     structlog.configure(wrapper_class=structlog.make_filtering_bound_logger(level))
+    # Shared values kept in the suite file reach code that reads os.environ. Unset variables only.
+    from argus_cortex import settings
+
+    settings.apply()
 
 
 def _fail(message: str, code: int = 1) -> NoReturn:

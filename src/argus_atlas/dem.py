@@ -31,6 +31,7 @@ from pathlib import Path
 import structlog
 
 from argus_atlas import gdal_ops
+from argus_atlas.backends.http import _OPENER
 from argus_atlas.hashing import sha256_file
 from argus_atlas.models import AtlasError, BBox
 
@@ -93,7 +94,7 @@ def tile_exists(source: str, key: str, *, timeout: float = 30.0) -> bool:
     url = tile_location(source, key).removeprefix("/vsicurl/")
     req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=timeout):
+        with _OPENER.open(req, timeout=timeout):
             return True
     except urllib.error.HTTPError as exc:
         if exc.code in (403, 404):

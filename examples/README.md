@@ -5,7 +5,7 @@
 Drives a running `argus-atlas serve` step by step: pan the map and take the view as the AOI, fetch OSM layers (`POST /osm`, needs `ATLAS_ALLOW_OSM=1`), run controls with a DEM and layers from the server's DEM dir (`GET /inputs`), bake with the NDJSON progress frames streamed into the page (`POST /bake/stream`, needs `ATLAS_ALLOW_BAKE=1`), cut tiles and drape the result. Nothing is computed in the page; every step is the same API call the CLI makes. Pick an existing job from the dropdown to resume at any step. Proven end to end on 23 Oct 2026 (`docs/img/flow-sirmione.jpg`).
 
 ```bash
-ATLAS_ALLOW_BAKE=1 ATLAS_ALLOW_OSM=1 ATLAS_CORS_ORIGINS='*' ATLAS_DEM_DIR=/data/dem ATLAS_WORKFLOW=/data/atlas-composite.json argus-atlas serve --cors
+ATLAS_ALLOW_BAKE=1 ATLAS_ALLOW_OSM=1 ATLAS_CORS_ORIGINS='http://localhost:8106,http://127.0.0.1:8106' ATLAS_DEM_DIR=/data/dem ATLAS_WORKFLOW=/data/atlas-composite.json argus-atlas serve --cors
 xdg-open examples/flow.html   # ?server=http://host:8105&job=<id> preloads a job
 ```
 
@@ -18,7 +18,7 @@ Two ways to load a job:
 - **From a running atlas server** (job picker, hillshade comparison layer). Start the server with CORS open for a `file://` page, then open the HTML in a browser:
 
   ```bash
-  ATLAS_CORS_ORIGINS='*' argus-atlas serve --cors            # or the image, with the jobs dir mounted
+  ATLAS_CORS_ORIGINS='*' argus-atlas serve --cors            # reads from file://; a page that POSTs must name its origin
   xdg-open examples/viewer.html                              # then point "Atlas server" at http://<host>:8105
   ```
 

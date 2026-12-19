@@ -8,7 +8,6 @@ CI instead of relying on someone to remember the prose.
 from __future__ import annotations
 
 import ast
-import json
 import os
 import re
 import tomllib
@@ -418,9 +417,10 @@ def test_only_a_final_release_moves_latest() -> None:
 # --- The suite can find the service: discovery labels, and a suite file that is optional --------------------------
 
 
-def test_serve_carries_the_discovery_labels_and_the_suite_file_mount_is_optional() -> None:
+def test_serve_carries_the_discovery_labels_and_the_suite_directory_is_mounted() -> None:
     from argus_cortex import service as cortex_service
     from argus_cortex.peers import PEER_NAME_PATTERN
+    from argus_cortex.settings import SUITE_GID
 
     from argus_atlas.config import DEFAULT_PORT
 
@@ -434,10 +434,13 @@ def test_serve_carries_the_discovery_labels_and_the_suite_file_mount_is_optional
     }
     assert re.fullmatch(PEER_NAME_PATTERN, labels[cortex_service.PEER_LABEL])
     assert "labels" not in services["atlas"] and "labels" not in services["test"]  # one-shots are not services
-    # compose.yaml starts on a host with no suite file; the mount is compose.suite.yaml's, read-only.
-    assert "suite.env" not in json.dumps(services)
+    # The directory, not the file, and gid 8120 so the mode-640 suite file is readable.
+    for name in ("atlas", "serve"):
+        volumes = [str(v) for v in services[name]["volumes"]]
+        assert "/etc/argus:/etc/argus:ro" in volumes
+        assert not any(str(v).endswith("/etc/argus/suite.env") or "/etc/argus/suite.env:" in str(v) for v in volumes)
+        assert [str(g) for g in services[name]["group_add"]] == [str(SUITE_GID)]
     suite = yaml.safe_load((ROOT / "compose.suite.yaml").read_text(encoding="utf-8"))["services"]
     for name in ("atlas", "serve"):
-        [mount] = suite[name]["volumes"]
-        assert mount["target"] == "/etc/argus/suite.env" and mount["read_only"] is True
-        assert mount["bind"] == {"create_host_path": False}
+        assert suite[name]["volumes"] == ["/etc/argus:/etc/argus:ro"]
+        assert "group_add" not in suite[name]

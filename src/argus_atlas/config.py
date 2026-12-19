@@ -25,6 +25,7 @@ PEER_COMFYUI = "comfyui"  # the suite-wide name: ARGUS_COMFYUI_URL, also read fr
 ENV_MODELS_DIR = "ATLAS_MODELS_DIR"
 ENV_WORKFLOW = "ATLAS_WORKFLOW"
 ENV_CORS_ORIGINS = "ATLAS_CORS_ORIGINS"
+ENV_TRUSTED_HOSTS = "ATLAS_TRUSTED_HOSTS"
 ENV_ALLOW_OSM = "ATLAS_ALLOW_OSM"
 ENV_ALLOW_DELETE = "ATLAS_ALLOW_DELETE"
 ENV_OVERPASS_URL = "ATLAS_OVERPASS_URL"
@@ -110,6 +111,14 @@ def cors_origins(override: list[str] | None = None) -> list[str]:
         return override
     raw = os.environ.get(ENV_CORS_ORIGINS) or DEFAULT_CORS_ORIGINS
     return [o.strip() for o in raw.split(",") if o.strip()]
+
+
+def trusted_hosts(override: list[str] | None = None) -> list[str]:
+    """DNS names a same-host write may use. IP literals and ``localhost`` need no listing."""
+    if override is not None:
+        return [h.strip() for h in override if h.strip()]
+    raw = os.environ.get(ENV_TRUSTED_HOSTS) or ""
+    return [h.strip() for h in raw.split(",") if h.strip()]
 
 
 def bake_allowed(override: bool | None = None) -> bool:

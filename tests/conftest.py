@@ -63,6 +63,7 @@ def _isolate_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "ATLAS_WORKFLOW",
         "ATLAS_BACKEND",
         "ATLAS_CORS_ORIGINS",
+        "ATLAS_TRUSTED_HOSTS",
         "COMFYUI_BASE_URL",
         "ARGUS_COMFYUI_URL",
     ):

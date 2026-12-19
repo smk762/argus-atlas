@@ -11,7 +11,7 @@
   Every step is one API call the CLI also makes; nothing is computed in the page.
 
   Start the server with the inputs it may name and the flags you want on:
-    ATLAS_ALLOW_BAKE=1 ATLAS_ALLOW_OSM=1 ATLAS_CORS_ORIGINS='*' ATLAS_DEM_DIR=... ATLAS_WORKFLOW=... argus-atlas serve --cors
+    ATLAS_ALLOW_BAKE=1 ATLAS_ALLOW_OSM=1 ATLAS_CORS_ORIGINS='http://localhost:8106' ATLAS_DEM_DIR=... ATLAS_WORKFLOW=... argus-atlas serve --cors
   Static page, no build step; libraries pinned from public CDNs, everything else inline.
 -->
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css"

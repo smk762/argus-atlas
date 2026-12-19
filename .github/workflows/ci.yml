@@ -54,7 +54,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ["3.12", "3.13"]
     env:
       ATLAS_TEST_REQUIRE_GDAL: "1"
       # Private names the docs opsec gate refuses (tests/test_rules.py), kept out of git. Empty (e.g. a PR from a

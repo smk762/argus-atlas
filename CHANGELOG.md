@@ -7,9 +7,9 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 ### Changed
 
 - **`serve` binds `127.0.0.1` by default.** A bare `argus-atlas serve` no longer listens on every interface. The image and compose pass `--host 0.0.0.0`, and compose still publishes the port on `127.0.0.1`. **Behaviour change:** a bare `serve` that relied on the old default must pass `--host 0.0.0.0`.
-- The budget kill switch grants the Cloud Billing budgets service agent `roles/pubsub.publisher` on the alert topic, refuses a `kill_at` that is not below `credit_amount`, and unlinks the ops project last whatever order `guarded_project_ids` uses.
+- The budget kill switch grants `roles/pubsub.publisher` on the alert topic to Cloud Billing's documented budget-alert publisher, refuses a `kill_at` that is not below `credit_amount`, and unlinks the ops project last whatever order `guarded_project_ids` uses.
 - A failed alignment gate removes a previous bake's `fantasy.tif`, and a bake re-reads `job.json` under the sidecar lock before it saves, so a labels write during the bake is kept.
-- `docs/cloud-bake.md` requires a verified `make pull` (or publish) before `force_destroy_buckets`. `make publish` defaults `SRC` to `antique`. `.env.*` files are gitignored. The image pins `certifi` 2026.10.23 by hash.
+- `docs/cloud-bake.md` requires a verified `make pull` (or publish) before `force_destroy_buckets`. `.env.*` files are gitignored. The image pins `certifi` 2026.10.23 by hash.
 
 ## [0.6.0] - 2026-12-18
 

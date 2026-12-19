@@ -115,7 +115,7 @@ When you're finished, or a week before the credit runs out, copy the jobs off th
 ```bash
 make pull DEST=./jobs             # required: the data bucket is about to be emptied
 # or, if R2 is the master copy:
-# make publish
+# make publish                    # every job; omit SRC
 ls ./jobs                         # confirm the jobs are here before anything is destroyed
 ```
 

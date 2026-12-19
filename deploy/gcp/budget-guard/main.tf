@@ -51,12 +51,13 @@ resource "google_pubsub_topic" "budget" {
 }
 
 # Cloud Billing publishes budget updates only when it can publish to the topic.
-# The budgets service agent is gcp-sa-billingbudgets@gcp-sa-billingbudgets.iam.gserviceaccount.com.
-# Without this grant, threshold messages are dropped and the kill switch never runs.
+# Google documents the publisher as billing-budget-alert@system.gserviceaccount.com
+# (organization policy: restricting domain sharing). Without this grant, threshold
+# messages are dropped and the kill switch never runs.
 resource "google_pubsub_topic_iam_member" "budget_publisher" {
   topic  = google_pubsub_topic.budget.name
   role   = "roles/pubsub.publisher"
-  member = "serviceAccount:gcp-sa-billingbudgets@gcp-sa-billingbudgets.iam.gserviceaccount.com"
+  member = "serviceAccount:billing-budget-alert@system.gserviceaccount.com"
 }
 
 resource "google_billing_budget" "credit" {

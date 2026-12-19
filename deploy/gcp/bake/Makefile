@@ -4,7 +4,7 @@
 #   make bake SCRIPT=my-bake.sh && make tail  a script of commands, in tmux; re-run it after a preemption
 #   make pull DEST=./jobs                     copy the finished jobs home
 #   make publish [SRC=antique] [PREFIX=..]    copy finished jobs to R2 (needs publish_r2; copy only)
-SRC    ?= antique
+#                                           omit SRC to copy every job
 VM     := atlas-bake
 ZONE   := $(shell terraform output -raw zone 2>/dev/null)
 BUCKET := $(shell terraform output -raw data_bucket 2>/dev/null)
@@ -36,7 +36,6 @@ pull:
 	gcloud storage rsync -r gs://$(BUCKET)/atlas/jobs $(DEST)
 
 publish:
-	@test -n "$(SRC)" || { echo 'usage: make publish [SRC=antique] [PREFIX=prefix]'; exit 1; }
 	$(SSH) --command 'sudo -iu atlas atlas-publish "$(SRC)" "$(PREFIX)"'
 
 .PHONY: up down status ssh log atlas bake tail pull publish

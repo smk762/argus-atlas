@@ -42,19 +42,20 @@ def test_env_variants_are_ignored_and_the_example_is_kept() -> None:
         assert kept.returncode == 1
 
 
-def test_publish_defaults_src_to_antique() -> None:
+def test_publish_without_src_copies_every_job() -> None:
     makefile = (ROOT / "deploy" / "gcp" / "bake" / "Makefile").read_text(encoding="utf-8")
-    assert "SRC    ?= antique" in makefile
+    docs = (ROOT / "docs" / "cloud-bake.md").read_text(encoding="utf-8")
+    assert "SRC    ?= antique" not in makefile
     publish = makefile.split("\npublish:\n", 1)[1]
-    assert 'test -n "$(SRC)"' in publish
     assert 'atlas-publish "$(SRC)" "$(PREFIX)"' in publish
+    assert "make publish                                    # every job" in docs
 
 
 def test_budget_guard_grants_pubsub_and_checks_kill_at() -> None:
     main = (ROOT / "deploy" / "gcp" / "budget-guard" / "main.tf").read_text(encoding="utf-8")
     variables = (ROOT / "deploy" / "gcp" / "budget-guard" / "variables.tf").read_text(encoding="utf-8")
     assert "roles/pubsub.publisher" in main
-    assert "gcp-sa-billingbudgets@gcp-sa-billingbudgets.iam.gserviceaccount.com" in main
+    assert "billing-budget-alert@system.gserviceaccount.com" in main
     assert "google_pubsub_topic_iam_member.budget_publisher" in main
     assert "var.kill_at < var.credit_amount" in variables
     assert "OPS_PROJECT" in main

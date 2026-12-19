@@ -110,10 +110,20 @@ make publish SRC=antique PREFIX=trial/antique   # elsewhere in the bucket, e.g. 
 
 `publish` copies and never deletes, so a VM can't prune the master. To pull to a machine at home, use the same key pair in an `rclone` remote (`provider = Cloudflare`). With rclone older than about 1.64, also set `no_head = true`: R2 rejects the versioned `HEAD` those versions send after each upload.
 
-When you're finished, or a week before the credit runs out:
+When you're finished, or a week before the credit runs out, copy the jobs off the data bucket first. `force_destroy_buckets=true` deletes every object in that bucket, including `atlas/jobs`.
 
 ```bash
-terraform apply -var force_destroy_buckets=true && terraform destroy   # deploy/gcp/bake
+make pull DEST=./jobs             # required: the data bucket is about to be emptied
+# or, if R2 is the master copy:
+# make publish
+ls ./jobs                         # confirm the jobs are here before anything is destroyed
+```
+
+Only after that copy is checked:
+
+```bash
+terraform apply -var force_destroy_buckets=true   # deploy/gcp/bake: allow the buckets to be emptied
+terraform destroy
 cd ../budget-guard && terraform destroy
 ```
 

@@ -326,7 +326,7 @@ $ argus-atlas serve [OPTIONS]
 **Options**:
 
 * `-p, --port <int>`: [default: 8105]
-* `--host <str>`: [default: 0.0.0.0]
+* `--host <str>`: [default: 127.0.0.1]
 * `--cors`: Enable CORS for $ATLAS_CORS_ORIGINS (default http://localhost:3000)
 * `--allow-bake / --no-allow-bake`: Enable POST /bake/stream (default: $ATLAS_ALLOW_BAKE)
 * `--help`: Show this message and exit.

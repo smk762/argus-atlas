@@ -847,7 +847,7 @@ def inspect(
 @app.command()
 def serve(
     port: int = Option(config.DEFAULT_PORT, "--port", "-p"),
-    host: str = Option("0.0.0.0", "--host"),
+    host: str = Option("127.0.0.1", "--host"),
     cors: bool = Option(False, "--cors", help="Enable CORS for $ATLAS_CORS_ORIGINS (default http://localhost:3000)"),
     allow_bake: bool | None = Option(
         None, "--allow-bake/--no-allow-bake", help="Enable POST /bake/stream (default: $ATLAS_ALLOW_BAKE)"

@@ -93,3 +93,14 @@ def test_one_project_failure_does_not_skip_the_rest(monkeypatch: pytest.MonkeyPa
     with pytest.raises(RuntimeError, match="billing unlink failed for: bad"):
         guard.stop_billing(_Event(25))
     assert projects.updates == ["projects/ok", "projects/later"]
+
+
+def test_the_ops_project_is_unlinked_last(monkeypatch: pytest.MonkeyPatch) -> None:
+    projects = _Projects()
+    guard = _load(lambda *_a, **_k: _Billing(projects))
+    monkeypatch.setenv("KILL_AT", "10")
+    monkeypatch.setenv("DRY_RUN", "false")
+    monkeypatch.setenv("GUARDED_PROJECTS", "ops,bake")
+    monkeypatch.setenv("OPS_PROJECT", "ops")
+    guard.stop_billing(_Event(25))
+    assert projects.updates == ["projects/bake", "projects/ops"]

@@ -71,7 +71,7 @@ services:
 
   serve:
     <<: *atlas
-    command: [argus-atlas, serve, --port, "8105", --cors]
+    command: [argus-atlas, serve, --host, "0.0.0.0", "--port", "8105", --cors]
     environment:
       <<: *atlas-env
       # The peer label below, reported back in GET /health: a process cannot read its own labels.

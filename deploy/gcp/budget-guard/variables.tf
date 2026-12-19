@@ -9,7 +9,7 @@ variable "ops_project_id" {
 }
 
 variable "guarded_project_ids" {
-  description = "Projects whose billing is unlinked at var.kill_at. List the ops project last."
+  description = "Projects whose billing is unlinked at var.kill_at. The kill switch unlinks ops_project_id last, whatever the list order."
   type        = list(string)
 }
 
@@ -29,8 +29,13 @@ variable "credit_amount" {
 }
 
 variable "kill_at" {
-  description = "Gross spend (credits excluded) at which billing is unlinked. ~90% of the credit: budget data lags a few hours."
+  description = "Gross spend (credits excluded) at which billing is unlinked. ~90% of the credit: budget data lags a few hours. Same currency as credit_amount (var.currency), and strictly below it."
   type        = number
+
+  validation {
+    condition     = var.kill_at > 0 && var.kill_at < var.credit_amount
+    error_message = "kill_at must be greater than 0 and below credit_amount; both are amounts in var.currency."
+  }
 }
 
 variable "dry_run" {

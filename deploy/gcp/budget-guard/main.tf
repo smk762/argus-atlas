@@ -50,6 +50,16 @@ resource "google_pubsub_topic" "budget" {
   depends_on = [google_project_service.apis]
 }
 
+# Cloud Billing publishes budget updates only when it can publish to the topic.
+# Google documents the publisher as billing-budget-alert@system.gserviceaccount.com
+# (organization policy: restricting domain sharing). Without this grant, threshold
+# messages are dropped and the kill switch never runs.
+resource "google_pubsub_topic_iam_member" "budget_publisher" {
+  topic  = google_pubsub_topic.budget.name
+  role   = "roles/pubsub.publisher"
+  member = "serviceAccount:billing-budget-alert@system.gserviceaccount.com"
+}
+
 resource "google_billing_budget" "credit" {
   billing_account = var.billing_account_id
   display_name    = "welcome-credit-guard"
@@ -92,7 +102,7 @@ resource "google_billing_budget" "credit" {
     disable_default_iam_recipients = false
   }
 
-  depends_on = [google_project_service.apis]
+  depends_on = [google_project_service.apis, google_pubsub_topic_iam_member.budget_publisher]
 }
 
 # --- kill switch -------------------------------------------------------------------------------------------
@@ -178,8 +188,8 @@ resource "google_cloudfunctions2_function" "kill" {
     timeout_seconds       = 60
     service_account_email = google_service_account.kill.email
     environment_variables = {
-      # Order matters: put the ops project LAST, since unlinking it stops this function too.
       GUARDED_PROJECTS = join(",", var.guarded_project_ids)
+      OPS_PROJECT      = var.ops_project_id
       KILL_AT          = tostring(var.kill_at)
       DRY_RUN          = tostring(var.dry_run)
     }

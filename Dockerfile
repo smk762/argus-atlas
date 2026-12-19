@@ -60,11 +60,11 @@ RUN if [ -n "$VERSION" ]; then export SETUPTOOLS_SCM_PRETEND_VERSION="$VERSION";
     && uv pip install --python /opt/venv/bin/python --no-cache --no-deps /tmp/dist/argus_atlas-*.whl \
     && rm -rf /tmp/dist
 # A uv venv has no pip of its own, so uv installs the pinned pip 26.2.2 wheel
-# (hash-checked) alongside certifi 2026.10.19+ — both dropped the emSign roots.
+# (hash-checked) alongside certifi 2026.10.23, pinned by hash — both dropped the emSign roots.
 # After the sync, which would remove anything the lock doesn't name.
 RUN uv pip install --python /opt/venv/bin/python --no-cache \
         "pip @ https://files.pythonhosted.org/packages/3f/06/3e4420302363fbb71be3c7f35ce042f54bfca330e3e66b3a2e3c4cca579f/pip-26.2.2-py3-none-any.whl#sha256=fd7f4dfa8190e014013b9f08f3e973f4e4c26ffd179a204895533a7254813a70" \
-        "certifi>=2026.10.19"
+        "certifi @ https://files.pythonhosted.org/packages/32/d1/a3652fe2c19134d0d15922177821d863cbd7e842d53a21bbe7e8e3a1b5ac/certifi-2026.10.23-py3-none-any.whl#sha256=e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1"
 
 ENV PATH="/opt/venv/bin:${PATH}" \
     ATLAS_JOBS_DIR=/data/out/atlas \
@@ -80,4 +80,4 @@ RUN mkdir -p /data/out/atlas /data/dem /data/models \
 USER 1000:1000
 
 EXPOSE 8105
-CMD ["argus-atlas", "serve", "--port", "8105", "--cors"]
+CMD ["argus-atlas", "serve", "--host", "0.0.0.0", "--port", "8105", "--cors"]

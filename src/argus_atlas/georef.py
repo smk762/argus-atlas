@@ -89,18 +89,22 @@ def stamp(png: Path, tif: Path, grid: Grid, *, description: str | None = None) -
     image); the GeoTIFF is written to a temp name and renamed only once the
     gate passes, so a failed gate never leaves a ``fantasy.tif`` behind.
     """
-    check_png_canvas(png, grid)
     part = tif.with_name(f".{tif.name}.part")
-    # GDAL reads georeferencing from a PAM .aux.xml before the TIFF's own tags: a leftover
-    # one (of an earlier part, or of the old tif) would override the grid just stamped.
-    part.unlink(missing_ok=True)
-    gdal_ops.strip_aux(part)
-    command = gdal_ops.run(gdal_ops.stamp_argv(png, part, grid, description=description))
     try:
+        check_png_canvas(png, grid)
+        # GDAL reads georeferencing from a PAM .aux.xml before the TIFF's own tags: a leftover
+        # one (of an earlier part, or of the old tif) would override the grid just stamped.
+        part.unlink(missing_ok=True)
+        gdal_ops.strip_aux(part)
+        command = gdal_ops.run(gdal_ops.stamp_argv(png, part, grid, description=description))
         verify_alignment(part, grid)
     except AlignmentError:
         part.unlink(missing_ok=True)
         gdal_ops.strip_aux(part)
+        # A re-bake already replaced fantasy.png. The previous fantasy.tif describes that old
+        # canvas, so a failed gate (wrong size or failed alignment) must not leave it behind.
+        tif.unlink(missing_ok=True)
+        gdal_ops.strip_aux(tif)
         raise
     gdal_ops.strip_aux(part)
     tif.unlink(missing_ok=True)

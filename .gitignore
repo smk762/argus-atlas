@@ -20,6 +20,8 @@ output/
 
 # Docker Compose: host settings and the default mount dirs (kept by their .gitkeep)
 .env
+.env.*
+!.env.example
 !data/jobs/
 data/*/*
 !data/*/.gitkeep

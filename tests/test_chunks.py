@@ -580,7 +580,7 @@ def test_seams_of_a_relative_job_dir_land_in_it(dem: Path, tmp_path: Path, model
 
 def test_an_invalid_chunk_ends_the_stream_with_an_error_frame(tmp_path: Path) -> None:
     events = []
-    with pytest.raises(AtlasError):
+    with pytest.raises(AtlasError, match="not/a/tile"):
         run_chunk(
             tmp_path / "dem.tif", "not/a/tile", RECIPE, tmp_path / "job", controls_only=True, progress=events.append
         )

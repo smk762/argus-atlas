@@ -25,6 +25,10 @@ def stop_billing(cloud_event):
 
     # A space after a comma ("proj-a, proj-b") must not become part of the project id.
     projects = [p.strip() for p in os.environ["GUARDED_PROJECTS"].split(",") if p.strip()]
+    # Unlinking the ops project stops this function, so it goes last whatever order the list arrived in.
+    ops = os.environ.get("OPS_PROJECT", "").strip()
+    if ops:
+        projects = [p for p in projects if p != ops] + ([ops] if ops in projects else [])
     billing = discovery.build("cloudbilling", "v1", cache_discovery=False)
     failed: list[str] = []
     for project in projects:

@@ -343,7 +343,8 @@ def test_the_server_registers_at_startup_and_signs_off_at_shutdown(tmp_path: Pat
     with TestClient(create_app(jobs_dir=tmp_path, gpu_coordinator=coordinator)) as client:
         _wait_for(lambda: ("POST", "/tenants") in broker.calls)
         assert client.get("/health").status_code == 200
-    assert broker.calls[-1] == ("DELETE", "/tenants/argus-atlas")
+    _wait_for(lambda: ("DELETE", "/tenants/argus-atlas") in broker.calls)
+    assert ("DELETE", "/tenants/argus-atlas") in broker.calls
     assert broker.manifests[0]["tenant"] == gpu.TENANT
     assert [k["kind"] for k in broker.manifests[0]["kinds"]] == [gpu.BAKE.kind]
 

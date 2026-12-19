@@ -260,10 +260,12 @@ def build_seams(job_dir: Path, sidecar: JobSidecar, neighbours: list[ChunkNeighb
     for stale in (init_tif, init_png, mask_tif, mask_png, job_dir / SEAM_FOOTPRINT_TIF, job_dir / SEAM_DISTANCE_TIF):
         stale.unlink(missing_ok=True)
         gdal_ops.strip_aux(stale)
-    if SEAM_INIT_KIND in sidecar.controls or SEAM_MASK_KIND in sidecar.controls:
+    # A re-run replaces the last seam pass: job.json records only the commands behind the current controls.
+    kept = [command for command in sidecar.commands if not is_seam_command(command)]
+    if SEAM_INIT_KIND in sidecar.controls or SEAM_MASK_KIND in sidecar.controls or kept != sidecar.commands:
         # The files are gone: until this run records new ones, job.json must not point at them.
         dropped = {k: v for k, v in sidecar.controls.items() if k not in (SEAM_INIT_KIND, SEAM_MASK_KIND)}
-        sidecar = sidecar.model_copy(update={"controls": dropped})
+        sidecar = sidecar.model_copy(update={"controls": dropped, "commands": kept})
         save_sidecar(job_dir, sidecar)
     commands.append(gdal_ops.run(gdal_ops.rgb_copy_argv(base, init_tif, grey=base_kind == "hillshade")))
     for n in neighbours:
@@ -300,7 +302,7 @@ def build_seams(job_dir: Path, sidecar: JobSidecar, neighbours: list[ChunkNeighb
     sidecar = sidecar.model_copy(
         update={
             "controls": controls,
-            "commands": [*sidecar.commands, *commands],
+            "commands": [*kept, *commands],
             "chunk": sidecar.chunk.model_copy(update={"neighbours": neighbours, "image": None, "blend": None}),
             "timings": {**sidecar.timings, "seams": round(time.perf_counter() - started, 3)},
         }
@@ -478,6 +480,25 @@ def is_bake_command(command: GdalCommand) -> bool:
         if path.name in parts or path.parent.name.startswith(".blend-"):
             return True
     return False
+
+
+_SEAM_COMMAND_FILES = frozenset(
+    {
+        *(name for pair in SEAM_FILES.values() for name in pair),
+        SEAM_FOOTPRINTS,
+        SEAM_FOOTPRINT_TIF,
+        SEAM_DISTANCE_TIF,
+    }
+)
+
+
+def is_seam_command(command: GdalCommand) -> bool:
+    """Whether *command* was recorded by :func:`build_seams` (not by controls, labels or a bake).
+
+    Every seam command names one of the seam work files. A re-run drops these before recording its own,
+    so ``job.json`` keeps one set of commands for the current ``seam_init`` / ``seam_mask``.
+    """
+    return any(Path(arg).name in _SEAM_COMMAND_FILES for arg in command.argv)
 
 
 def crop_chunk(job_dir: Path, sidecar: JobSidecar) -> tuple[FileRef, GdalCommand]:

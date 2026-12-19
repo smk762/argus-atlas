@@ -7,8 +7,9 @@
 #   docker compose build                                  # after a pull: run/up never rebuild an existing image
 #
 # Settings every Argus service on the host shares (the GPU broker's URL and token, ARGUS_COMFYUI_URL) can live in
-# the suite file, ~/.config/argus/suite.env (mode 600), instead of .env. Compose has no optional bind mount, so the
-# mount is its own file, compose.suite.yaml: add it only on a host that has the suite file (see that file).
+# the suite file, /etc/argus/suite.env (root, group argus, mode 640; `python -m argus_cortex.settings --container`
+# prints the host steps). Compose mounts the directory /etc/argus read-only and adds gid 8120, so a host without
+# the file still starts (Docker creates the empty directory) and a rotated file reaches a running container.
 #
 # ComfyUI is not managed here: it runs on the GPU host and is reached by URL. argus-studio
 # deploys atlas through its own compose (`--profile atlas`); this file is for operators and dev.
@@ -25,6 +26,8 @@ x-atlas: &atlas
   user: "${UID:-1000}:${GID:-1000}"
   extra_hosts:
     - host.docker.internal:host-gateway
+  group_add:
+    - "8120"  # argus: may read the suite file, whatever user the image runs as
   environment: &atlas-env
     HOME: /tmp
     # Unset or empty means argus_atlas.config's default (comfyui, host.docker.internal:8188, ...). An empty
@@ -61,6 +64,8 @@ x-atlas: &atlas
       read_only: true
       bind: {create_host_path: false}
     - {type: bind, source: "${ATLAS_JOBS_HOST:-./data/jobs}", target: /data/out/atlas, bind: {create_host_path: false}}
+    # The directory, not the file: an edited suite.env still reaches the container. Keep only suite files there.
+    - /etc/argus:/etc/argus:ro
 
 services:
   atlas:  # nosemgrep: service-peer-label  one-shot CLI (`compose run --rm atlas`, profile cli), serves nothing

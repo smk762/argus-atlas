@@ -203,6 +203,48 @@ def test_allow_bake_from_env_and_kwarg(roots: dict[str, Path], monkeypatch: pyte
     )
 
 
+def test_cross_site_writes_and_rebound_hosts_are_refused(roots: dict[str, Path]) -> None:
+    app = TestClient(
+        create_app(
+            jobs_dir=roots["jobs"],
+            dem_dir=roots["dem"],
+            cors=True,
+            cors_origins=["http://studio.local"],
+        )
+    )
+    body = {"dem": "missing.tif", "bbox": [10.02, 45.01, 10.18, 45.09]}
+    # Origin absent: curl and the CLI still write.
+    assert app.post("/controls", json=body).status_code == 404
+    # A named CORS origin may write.
+    assert app.post("/controls", json=body, headers={"Origin": "http://studio.local"}).status_code == 404
+    # Any other page is refused, even a simple POST CORS would deliver.
+    refused = app.post("/controls", json=body, headers={"Origin": "http://evil.example"})
+    assert refused.status_code == 403 and "cross-site" in refused.json()["detail"]
+    # Same-host by DNS name is refused unless the host is trusted (DNS rebinding).
+    rebound = app.post(
+        "/controls",
+        json=body,
+        headers={"Origin": "http://evil.example", "Host": "evil.example"},
+    )
+    assert rebound.status_code == 403
+    trusted = TestClient(
+        create_app(
+            jobs_dir=roots["jobs"],
+            dem_dir=roots["dem"],
+            cors_origins=["http://studio.local"],
+            trusted_hosts=["atlas.lan"],
+        )
+    )
+    assert (
+        trusted.post(
+            "/controls",
+            json=body,
+            headers={"Origin": "http://atlas.lan", "Host": "atlas.lan"},
+        ).status_code
+        == 404
+    )
+
+
 def test_403_keeps_cors_headers(roots: dict[str, Path]) -> None:
     app = TestClient(
         create_app(jobs_dir=roots["jobs"], dem_dir=roots["dem"], cors=True, cors_origins=["http://studio.local"])

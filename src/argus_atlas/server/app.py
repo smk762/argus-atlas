@@ -54,7 +54,7 @@ except ImportError as exc:  # pragma: no cover
     raise ImportError("Server requires: pip install argus-atlas[server]") from exc
 
 import structlog
-from argus_cortex.server import WriteGuard
+from argus_cortex.server import WriteGuard, cross_site_refuse
 from argus_cortex.service import DependencyCheck, install_health
 from pydantic import BaseModel, Field, field_validator
 
@@ -180,12 +180,16 @@ def create_app(
     backend_factory=None,  # noqa: ANN001 - Callable[[], BakeBackend]; None = backend_from_env
     osm_fetcher=None,  # noqa: ANN001 - Callable[[str, str], bytes]; None = Overpass over HTTP (tests inject one)
     gpu_coordinator=None,  # noqa: ANN001 - GpuCoordinator registered at startup; None = the ARGUS_GPU_* environment
+    trusted_hosts: list[str] | None = None,
 ) -> FastAPI:
     """Build the app. Omitted arguments fall back to the ``ATLAS_*`` environment.
 
     ``allow_bake=None`` reads ``$ATLAS_ALLOW_BAKE``; unset means read-only for
     baking and ``GET /health`` reports ``read_only: true``.
     """
+    from argus_cortex import settings
+
+    settings.apply()
     allow_bake = config.bake_allowed(allow_bake)
     allow_osm = config.osm_allowed(allow_osm)
     allow_delete = config.delete_allowed(allow_delete)
@@ -214,12 +218,19 @@ def create_app(
         # the NDJSON stream when baking IS allowed (the predicate passes it through).
         app.add_middleware(WriteGuard, refuse=_make_refuse(allow_bake, allow_osm, allow_delete))
 
+    # CORS is not a write boundary: a simple cross-site POST is delivered with no preflight.
+    # Named CORS origins may write; "*" grants reads only. Same-host writes by DNS name need
+    # ATLAS_TRUSTED_HOSTS (rebinding). Origin-less callers (curl, the CLI) pass.
+    origins = config.cors_origins(cors_origins)
+    named = [o for o in origins if o != "*"]
+    app.add_middleware(WriteGuard, refuse=cross_site_refuse(named, trusted_hosts=config.trusted_hosts(trusted_hosts)))
+
     if cors:
         from fastapi.middleware.cors import CORSMiddleware
 
         app.add_middleware(
             CORSMiddleware,
-            allow_origins=config.cors_origins(cors_origins),
+            allow_origins=origins,
             allow_credentials=True,
             allow_methods=["*"],
             allow_headers=["*"],

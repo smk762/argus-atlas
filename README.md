@@ -99,7 +99,7 @@ Place names never reach the model, which paints illegible lettering. `argus-atla
 - **[Realms](https://realms.dragonhound.dev)** drapes the Cook Strait chunk mosaic above over an OpenFreeMap basemap, with a style switch and an opacity slider: slide it to see the painted coastline sit on the real one. What it needs live and how it is made: [What to run for which UI](https://docs.dragonhound.dev/setup/which-services/#realms).
 - **[Argus Studio](https://studio.dragonhound.dev/atlas/)** is the suite's web UI; its Atlas page is a thin shell over this package's API.
 
-To run it yourself, [`examples/flow.html`](https://github.com/smk762/argus-atlas/blob/main/examples/flow.html) runs the whole flow against a local server (AOI, OSM layers, controls, bake, tiles, drape) and [`examples/viewer.html`](https://github.com/smk762/argus-atlas/blob/main/examples/viewer.html) drapes any baked job on a MapLibre basemap with an opacity slider: start `argus-atlas serve --cors` (with `ATLAS_CORS_ORIGINS='*'`) and open the page, or feed it a `fantasy.pmtiles` directly. The first real AOI (Lake Garda, Copernicus GLO-30, Juggernaut XL, no LoRA) passed the alignment gate on 17 Oct 2026; [`docs/your-first-bake.md`](https://github.com/smk762/argus-atlas/blob/main/docs/your-first-bake.md) has the commands for your own.
+To run it yourself, [`examples/flow.html`](https://github.com/smk762/argus-atlas/blob/main/examples/flow.html) runs the whole flow against a local server (AOI, OSM layers, controls, bake, tiles, drape) and [`examples/viewer.html`](https://github.com/smk762/argus-atlas/blob/main/examples/viewer.html) drapes any baked job on a MapLibre basemap with an opacity slider: start `argus-atlas serve --cors` (name the page's origin in `ATLAS_CORS_ORIGINS` if it POSTs) and open the page, or feed it a `fantasy.pmtiles` directly. The first real AOI (Lake Garda, Copernicus GLO-30, Juggernaut XL, no LoRA) passed the alignment gate on 17 Oct 2026; [`docs/your-first-bake.md`](https://github.com/smk762/argus-atlas/blob/main/docs/your-first-bake.md) has the commands for your own.
 
 ## Quick start
 
@@ -259,7 +259,7 @@ Every bake holds a GPU lease from the suite's coordinator, set host-wide by `ARG
 
 The URL and the token are all atlas needs. argus-cortex reads the tenant and its kinds from `gpu-tenant.yaml` in the working directory or at `/app/gpu-tenant.yaml`, where the image ships it. `argus-atlas serve` registers the tenant with the broker at startup, keeps it registered, and signs off at shutdown, so iris knows atlas before its first bake; the CLI registers with its first lease. Startup never waits on the broker.
 
-`ARGUS_GPU_BROKER_URL`, `ARGUS_GPU_BROKER_TOKEN` and `ARGUS_COMFYUI_URL` are the same for every Argus service on a host, so they can be written once in the suite settings file, `~/.config/argus/suite.env` (mode 600; `python -m argus_cortex.settings --init` creates it), instead of in each repo's `.env`. argus-cortex reads the environment first and the file second, so a value set for atlas still wins. Under Compose, add [`compose.suite.yaml`](compose.suite.yaml) to mount the file read-only at `/etc/argus/suite.env` (`COMPOSE_FILE=compose.yaml:compose.suite.yaml` in `.env`); it is a separate file because a host without a suite file could not start with the mount in place.
+`ARGUS_GPU_BROKER_URL`, `ARGUS_GPU_BROKER_TOKEN` and `ARGUS_COMFYUI_URL` are the same for every Argus service on a host, so they can be written once in the suite settings file instead of in each repo's `.env`. On the host that file is `~/.config/argus/suite.env`; in a container it is `/etc/argus/suite.env` (`root:argus`, mode 640; `python -m argus_cortex.settings --container` prints the host steps). argus-cortex reads the environment first and the file second, so a value set for atlas still wins. Compose mounts the directory `/etc/argus` read-only and adds gid 8120; a host without the directory still starts.
 
 | Variable | Value |
 |---|---|
@@ -293,7 +293,7 @@ The three failures new users hit, and what to do:
 
 ## HTTP API
 
-Port 8105, a peer of the other suite servers. CORS from `ATLAS_CORS_ORIGINS`, default `http://localhost:3000`.
+Port 8105, a peer of the other suite servers. CORS from `ATLAS_CORS_ORIGINS`, default `http://localhost:3000`. Write routes refuse a cross-site `Origin` that is not named there (`*` grants reads only) and a same-host write by DNS name unless the host is in `ATLAS_TRUSTED_HOSTS`.
 
 | Method and path | Purpose |
 |---|---|
@@ -331,7 +331,8 @@ Progress events on the bake stream, in order: `controls`, `generate`, `georefere
 | `COMFYUI_BASE_URL` | `http://host.docker.internal:8188` | ComfyUI on the compose host. Unset, the suite-wide `ARGUS_COMFYUI_URL` is used, then the default. A value that is not an absolute `http(s)` URL is refused, naming the variable |
 | `ATLAS_MODELS_DIR` | `/data/models` | Checkpoints and LoRAs, read-only, SHA256 recorded per job |
 | `ATLAS_WORKFLOW` | packaged template | API-format ComfyUI graph with `$placeholders` |
-| `ATLAS_CORS_ORIGINS` | `http://localhost:3000` | Browser origins |
+| `ATLAS_CORS_ORIGINS` | `http://localhost:3000` | Browser origins that may read; named origins may also write |
+| `ATLAS_TRUSTED_HOSTS` | unset | DNS names a same-host write may use |
 
 **The `ATLAS_ALLOW_*` flags switch features on; they do not authenticate callers.** The API has no token check, so with `ATLAS_ALLOW_BAKE`, `ATLAS_ALLOW_OSM` or `ATLAS_ALLOW_DELETE` set, anyone who can reach the port can spend GPU time, query Overpass or delete jobs. A bare `argus-atlas serve` binds `127.0.0.1`; pass `--host` only when something in front of it controls access. Compose publishes the port on `127.0.0.1` (`ATLAS_BIND`) and runs the process on `0.0.0.0` inside the container.
 
@@ -345,7 +346,7 @@ uv pip install "argus-atlas[tiles]"        # Python pmtiles writer; the packer f
 uv pip install "argus-atlas[dev]"          # pytest, httpx, ruff
 ```
 
-Python 3.11 or newer. MIT. GDAL (`gdal-bin`, including `gdal2tiles.py`) is a system dependency; `argus-atlas doctor` and `GET /health` report its version and fail clearly when it is missing. PMTiles packing uses the Python `pmtiles` library from the `tiles` extra, because the Go `pmtiles` CLI cannot pack an XYZ directory; the Docker image therefore does not ship the Go CLI.
+Python 3.12 or newer. MIT. GDAL (`gdal-bin`, including `gdal2tiles.py`) is a system dependency; `argus-atlas doctor` and `GET /health` report its version and fail clearly when it is missing. PMTiles packing uses the Python `pmtiles` library from the `tiles` extra, because the Go `pmtiles` CLI cannot pack an XYZ directory; the Docker image therefore does not ship the Go CLI.
 
 ### Docker Compose
 

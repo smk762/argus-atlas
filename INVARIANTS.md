@@ -23,6 +23,9 @@ argus-ci's suite-rules catalogue (smk762/argus-ci#16) instead of a test here.
 | An upload's field name or filename changes the multipart body's structure | `test_input_properties::test_a_multipart_body_parses_back_to_its_fields_filename_and_bytes` |
 | A job copy carries a bake or tiles, merges into an existing job or leaves a half-made directory; the job listing or a status disagrees with the files | `test_jobs_model::TestNoSequenceOfJobOperationsBreaksTheStore` |
 | Bake, server OSM fetch or purge without its opt-in flag | `test_cli::test_bake_refuses_without_allow_flag`, `test_server::test_bake_stream_403_when_disabled_but_jobs_readable`, `::test_osm_403_when_disabled_and_inputs_lists_dem_dir`, `::test_purge_403_when_disabled` |
+| A write from an untrusted cross-site Origin, or a same-host write by a DNS name that is not trusted | `test_server::test_cross_site_writes_and_rebound_hosts_are_refused` |
+| A DEM HEAD follows a redirect to `file:` or `ftp:` | `test_dem::test_tile_exists_refuses_a_redirect_off_http` |
+| A seam re-run appends another copy of its commands | `test_chunks::test_a_seam_rerun_keeps_one_set_of_seam_commands` |
 | Purge outside the jobs root, or of a job that is baking | `test_server::test_purge_stays_inside_the_jobs_dir`, `::test_purge_refuses_a_job_that_is_baking` |
 | A route takes a filesystem path | `test_rules::test_no_route_accepts_a_field_nobody_has_reviewed_for_paths` (every body field and path param is listed), `::test_every_file_naming_field_is_held_to_its_root`, `test_server::test_controls_path_escape_is_400` |
 | A server route for `dem` | `test_dem::test_server_has_no_dem_route` |

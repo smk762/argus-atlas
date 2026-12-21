@@ -6,6 +6,7 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 ### Changed
 
+- **argus-cortex 0.22 → 0.23** (`>=0.23.0,<0.24`) and **argus-ci v1.4.0** (suite-check and suite-rules, pinned by SHA). `argus_atlas.hashing` re-exports cortex's `sha256_file` and `sha256_cached` (same names and signatures; the cache is now keyed on the full stat fingerprint), and PNG metadata writes go through cortex's `write_atomic`.
 - **Python 3.11 is dropped.** The floor is 3.12; CI and the release install check run 3.12 and 3.13. The image stays on the Python of `ghcr.io/osgeo/gdal:ubuntu-small-3.11.4` (3.12).
 - **Write routes refuse a cross-site `Origin` and a DNS-rebound `Host`.** CORS still limits who can read a reply; a simple cross-site POST is now 403 unless the origin is named in `ATLAS_CORS_ORIGINS` (a `*` grants reads only) or the request is same-host as an IP, `localhost`, or a name in `ATLAS_TRUSTED_HOSTS`. Origin-less callers (curl, the CLI) still write. **Behaviour change:** `examples/flow.html` served from another origin must list that origin; `ATLAS_CORS_ORIGINS='*'` no longer lets a page on another host drive `POST /controls`, `/osm`, `/bake/stream`, `/tiles` or `/purge`.
 - **Compose mounts `/etc/argus` read-only** and adds gid 8120, so the suite file is `/etc/argus/suite.env` (`root:argus`, mode 640). A host without the directory still starts. `compose.suite.yaml` repeats that mount for an old `COMPOSE_FILE`. The previous single-file bind of `~/.config/argus/suite.env` is gone.

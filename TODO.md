@@ -9,7 +9,7 @@ Settled decisions are summarised in `CLAUDE.md` (What this is) and the README's 
 - [x] Package skeleton, `doctor`, GDAL argv helpers, tests on a synthetic DEM
 - [x] `controls` and the job sidecar
 - [x] Alignment gate and `tiles` with a fake painted PNG
-- [x] ComfyUI backend and `bake` behind `ATLAS_ALLOW_BAKE`
+- [x] ComfyUI backend and `bake` behind `ARGUS_ATLAS_ALLOW_BAKE`
 - [x] FastAPI wrapper and the 403 read-only behaviour
 - [x] Dockerfile on the osgeo/gdal 3.11.4 image, CI green with 48 tests (17 Oct 2026)
 - [x] `git init` and first push (17 Oct 2026)

@@ -32,23 +32,23 @@ x-atlas: &atlas
     HOME: /tmp
     # Unset or empty means argus_atlas.config's default (comfyui, host.docker.internal:8188, ...). An empty
     # COMFYUI_BASE_URL or ARGUS_GPU_BROKER_* also falls through to the suite file when it is mounted.
-    ATLAS_BACKEND: ${ATLAS_BACKEND:-}
+    ARGUS_ATLAS_BACKEND: ${ARGUS_ATLAS_BACKEND:-${ATLAS_BACKEND:-}}
     COMFYUI_BASE_URL: ${COMFYUI_BASE_URL:-}
-    ATLAS_WORKFLOW: ${ATLAS_WORKFLOW:-}  # a container path, e.g. under /data/models
-    ATLAS_ALLOW_BAKE: ${ATLAS_ALLOW_BAKE:-}
-    ATLAS_ALLOW_OSM: ${ATLAS_ALLOW_OSM:-}
-    ATLAS_ALLOW_DELETE: ${ATLAS_ALLOW_DELETE:-}  # POST /purge; only its own flag turns it on, never DEVMODE
-    ATLAS_CORS_ORIGINS: ${ATLAS_CORS_ORIGINS:-}
-    ATLAS_DEM_SOURCE: ${ATLAS_DEM_SOURCE:-}
-    ATLAS_OVERPASS_URL: ${ATLAS_OVERPASS_URL:-}
-    ATLAS_RECIPES_DIR: /data/recipes
+    ARGUS_ATLAS_WORKFLOW: ${ARGUS_ATLAS_WORKFLOW:-${ATLAS_WORKFLOW:-}}  # a container path, e.g. under /data/models
+    ARGUS_ATLAS_ALLOW_BAKE: ${ARGUS_ATLAS_ALLOW_BAKE:-${ATLAS_ALLOW_BAKE:-}}
+    ARGUS_ATLAS_ALLOW_OSM: ${ARGUS_ATLAS_ALLOW_OSM:-${ATLAS_ALLOW_OSM:-}}
+    ARGUS_ATLAS_ALLOW_DELETE: ${ARGUS_ATLAS_ALLOW_DELETE:-${ATLAS_ALLOW_DELETE:-}}  # POST /purge; only its own flag turns it on, never DEVMODE
+    ARGUS_ATLAS_CORS_ORIGINS: ${ARGUS_ATLAS_CORS_ORIGINS:-${ATLAS_CORS_ORIGINS:-}}
+    ARGUS_ATLAS_DEM_SOURCE: ${ARGUS_ATLAS_DEM_SOURCE:-${ATLAS_DEM_SOURCE:-}}
+    ARGUS_ATLAS_OVERPASS_URL: ${ARGUS_ATLAS_OVERPASS_URL:-${ATLAS_OVERPASS_URL:-}}
+    ARGUS_ATLAS_RECIPES_DIR: /data/recipes
     # GPU leases (argus-iris broker): the URL alone switches them on (unset is no gating); the tenant manifest is
     # the image's /app/gpu-tenant.yaml, which argus-cortex finds by itself.
     ARGUS_GPU_BROKER_URL: ${ARGUS_GPU_BROKER_URL:-}
     ARGUS_GPU_BROKER_TOKEN: ${ARGUS_GPU_BROKER_TOKEN:-}
     ARGUS_GPU_BROKER_FALLBACK: ${ARGUS_GPU_BROKER_FALLBACK:-}
     ARGUS_GPU_LEASE_TIMEOUT_S: ${ARGUS_GPU_LEASE_TIMEOUT_S:-}  # how long a lease may wait in iris's queue
-    ATLAS_GPU_PRIORITY: ${ATLAS_GPU_PRIORITY:-}  # batch unless set; background for a long re-bake
+    ARGUS_ATLAS_GPU_PRIORITY: ${ARGUS_ATLAS_GPU_PRIORITY:-${ATLAS_GPU_PRIORITY:-}}  # batch unless set; background for a long re-bake
   # Long syntax with create_host_path: false, so a mistyped *_HOST path fails the run instead of
   # docker creating an empty root-owned directory that the container (your uid) cannot write.
   volumes:

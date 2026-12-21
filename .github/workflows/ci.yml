@@ -48,6 +48,8 @@ jobs:
       - run: uv sync --locked --all-extras --python 3.12
       - name: docs/cli.md matches the CLI
         run: make docs-check
+      - name: .env.example matches the declared settings
+        run: uv run --no-sync python -m argus_cortex.settings --env-example argus_atlas.declared:SETTINGS --check
 
   test:
     runs-on: ubuntu-latest

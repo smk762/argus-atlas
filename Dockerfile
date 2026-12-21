@@ -67,9 +67,9 @@ RUN uv pip install --python /opt/venv/bin/python --no-cache \
         "certifi @ https://files.pythonhosted.org/packages/32/d1/a3652fe2c19134d0d15922177821d863cbd7e842d53a21bbe7e8e3a1b5ac/certifi-2026.10.23-py3-none-any.whl#sha256=e9b54de76e530bb6cf0ccd036787103acb58fd42ba930ea8bf948ddbaa2f61d1"
 
 ENV PATH="/opt/venv/bin:${PATH}" \
-    ATLAS_JOBS_DIR=/data/out/atlas \
-    ATLAS_DEM_DIR=/data/dem \
-    ATLAS_MODELS_DIR=/data/models
+    ARGUS_ATLAS_JOBS_DIR=/data/out/atlas \
+    ARGUS_ATLAS_DEM_DIR=/data/dem \
+    ARGUS_ATLAS_MODELS_DIR=/data/models
 
 # Run as the base image's unprivileged `ubuntu` user (uid/gid 1000), never root.
 # compose.yaml still overrides it with your UID:GID. The data dirs are made and

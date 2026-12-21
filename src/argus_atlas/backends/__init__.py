@@ -61,5 +61,5 @@ def get_backend(name: str, **kwargs: object) -> BakeBackend:
 
 
 def backend_from_env(workflow: Path | None = None, base_url: str | None = None) -> BakeBackend:
-    """The backend ``$ATLAS_BACKEND`` names, configured from the environment."""
+    """The backend ``$ARGUS_ATLAS_BACKEND`` names, configured from the environment."""
     return get_backend(config.backend_name(), workflow=workflow, base_url=base_url)

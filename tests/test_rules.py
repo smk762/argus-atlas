@@ -398,8 +398,12 @@ def test_the_root_check_reads_only_the_final_stage() -> None:
 
 def test_compose_turns_each_opt_in_flag_on_only_by_its_own_variable() -> None:
     env = _compose()["services"]["serve"]["environment"]
-    for flag in ("ATLAS_ALLOW_BAKE", "ATLAS_ALLOW_OSM", "ATLAS_ALLOW_DELETE"):
-        assert env[flag] == f"${{{flag}:-}}", (flag, env[flag])  # no fallback to DEVMODE or any other variable
+    for flag in ("ALLOW_BAKE", "ALLOW_OSM", "ALLOW_DELETE"):
+        # Its own variable, or the name it had before: never DEVMODE or any other variable.
+        assert env[f"ARGUS_ATLAS_{flag}"] == f"${{ARGUS_ATLAS_{flag}:-${{ATLAS_{flag}:-}}}}", (
+            flag,
+            env[f"ARGUS_ATLAS_{flag}"],
+        )  # no fallback to DEVMODE or any other variable
 
 
 # --- Release candidates never move :latest -----------------------------------------------------------------------

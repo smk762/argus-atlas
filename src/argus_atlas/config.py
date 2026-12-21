@@ -13,24 +13,41 @@ import os
 from pathlib import Path
 
 from argus_cortex.peers import PeerRefused, peer_env, peer_url
+from argus_cortex.settings import Setting
 
+from argus_atlas.declared import (
+    ALLOW_BAKE,
+    ALLOW_DELETE,
+    ALLOW_OSM,
+    BACKEND,
+    COMFYUI_BASE_URL,
+    CORS_ORIGINS,
+    DEM_DIR,
+    DEM_SOURCE,
+    JOBS_DIR,
+    MODELS_DIR,
+    OVERPASS_URL,
+    RECIPES_DIR,
+    TRUSTED_HOSTS,
+    WORKFLOW,
+)
 from argus_atlas.models import AtlasError
 
-ENV_JOBS_DIR = "ATLAS_JOBS_DIR"
-ENV_DEM_DIR = "ATLAS_DEM_DIR"
-ENV_ALLOW_BAKE = "ATLAS_ALLOW_BAKE"
-ENV_BACKEND = "ATLAS_BACKEND"
-ENV_COMFYUI_URL = "COMFYUI_BASE_URL"
+ENV_JOBS_DIR = JOBS_DIR.name
+ENV_DEM_DIR = DEM_DIR.name
+ENV_ALLOW_BAKE = ALLOW_BAKE.name
+ENV_BACKEND = BACKEND.name
+ENV_COMFYUI_URL = COMFYUI_BASE_URL.name
 PEER_COMFYUI = "comfyui"  # the suite-wide name: ARGUS_COMFYUI_URL, also read from the suite settings file
-ENV_MODELS_DIR = "ATLAS_MODELS_DIR"
-ENV_WORKFLOW = "ATLAS_WORKFLOW"
-ENV_CORS_ORIGINS = "ATLAS_CORS_ORIGINS"
-ENV_TRUSTED_HOSTS = "ATLAS_TRUSTED_HOSTS"
-ENV_ALLOW_OSM = "ATLAS_ALLOW_OSM"
-ENV_ALLOW_DELETE = "ATLAS_ALLOW_DELETE"
-ENV_OVERPASS_URL = "ATLAS_OVERPASS_URL"
-ENV_RECIPES_DIR = "ATLAS_RECIPES_DIR"
-ENV_DEM_SOURCE = "ATLAS_DEM_SOURCE"
+ENV_MODELS_DIR = MODELS_DIR.name
+ENV_WORKFLOW = WORKFLOW.name
+ENV_CORS_ORIGINS = CORS_ORIGINS.name
+ENV_TRUSTED_HOSTS = TRUSTED_HOSTS.name
+ENV_ALLOW_OSM = ALLOW_OSM.name
+ENV_ALLOW_DELETE = ALLOW_DELETE.name
+ENV_OVERPASS_URL = OVERPASS_URL.name
+ENV_RECIPES_DIR = RECIPES_DIR.name
+ENV_DEM_SOURCE = DEM_SOURCE.name
 
 DEFAULT_JOBS_DIR = "/data/out/atlas"
 DEFAULT_DEM_DIR = "/data/dem"
@@ -50,34 +67,34 @@ _MAX_RESOLVE_PASSES = 40
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 
 
-def _env_path(name: str, default: str, override: str | os.PathLike[str] | None = None) -> Path:
+def _env_path(setting: Setting, default: str, override: str | os.PathLike[str] | None = None) -> Path:
     if override is not None:
         return Path(override).expanduser()
-    return Path(os.environ.get(name) or default).expanduser()
+    return Path(setting.get() or default).expanduser()
 
 
 def jobs_dir(override: str | os.PathLike[str] | None = None) -> Path:
     """Where job sidecars, controls, GeoTIFFs and PMTiles live."""
-    return _env_path(ENV_JOBS_DIR, DEFAULT_JOBS_DIR, override)
+    return _env_path(JOBS_DIR, DEFAULT_JOBS_DIR, override)
 
 
 def dem_dir(override: str | os.PathLike[str] | None = None) -> Path:
     """The only root under which the API may name a DEM (or land polygon)."""
-    return _env_path(ENV_DEM_DIR, DEFAULT_DEM_DIR, override)
+    return _env_path(DEM_DIR, DEFAULT_DEM_DIR, override)
 
 
 def models_dir(override: str | os.PathLike[str] | None = None) -> Path:
     """Checkpoints and LoRAs (ComfyUI layout: ``checkpoints/``, ``loras/``), read-only."""
-    return _env_path(ENV_MODELS_DIR, DEFAULT_MODELS_DIR, override)
+    return _env_path(MODELS_DIR, DEFAULT_MODELS_DIR, override)
 
 
 def recipes_dir(override: str | os.PathLike[str] | None = None) -> Path:
     """Where ``--recipe <name>`` finds ``<name>.json`` (a path to a recipe file works anywhere)."""
-    return _env_path(ENV_RECIPES_DIR, DEFAULT_RECIPES_DIR, override)
+    return _env_path(RECIPES_DIR, DEFAULT_RECIPES_DIR, override)
 
 
 def backend_name(override: str | None = None) -> str:
-    return override or os.environ.get(ENV_BACKEND) or DEFAULT_BACKEND
+    return override or BACKEND.get() or DEFAULT_BACKEND
 
 
 def comfyui_url(override: str | None = None) -> str:
@@ -102,14 +119,14 @@ def workflow_path(override: str | os.PathLike[str] | None = None) -> Path | None
     """An operator workflow template, or ``None`` for the packaged starter."""
     if override is not None:
         return Path(override).expanduser()
-    value = os.environ.get(ENV_WORKFLOW)
+    value = WORKFLOW.get()
     return Path(value).expanduser() if value else None
 
 
 def cors_origins(override: list[str] | None = None) -> list[str]:
     if override is not None:
         return override
-    raw = os.environ.get(ENV_CORS_ORIGINS) or DEFAULT_CORS_ORIGINS
+    raw = CORS_ORIGINS.get() or DEFAULT_CORS_ORIGINS
     return [o.strip() for o in raw.split(",") if o.strip()]
 
 
@@ -117,46 +134,46 @@ def trusted_hosts(override: list[str] | None = None) -> list[str]:
     """DNS names a same-host write may use. IP literals and ``localhost`` need no listing."""
     if override is not None:
         return [h.strip() for h in override if h.strip()]
-    raw = os.environ.get(ENV_TRUSTED_HOSTS) or ""
+    raw = TRUSTED_HOSTS.get() or ""
     return [h.strip() for h in raw.split(",") if h.strip()]
 
 
 def bake_allowed(override: bool | None = None) -> bool:
-    """Live baking is OFF unless ``ATLAS_ALLOW_BAKE`` is truthy (``1``/``true``/
+    """Live baking is OFF unless ``ARGUS_ATLAS_ALLOW_BAKE`` is truthy (``1``/``true``/
     ``yes``/``on``) — the demo-safe posture forge and proof share. A set-but-
     unrecognised value counts as off."""
     if override is not None:
         return override
-    return os.environ.get(ENV_ALLOW_BAKE, "").strip().lower() in _TRUTHY
+    return (ALLOW_BAKE.get() or "").lower() in _TRUTHY
 
 
 def osm_allowed(override: bool | None = None) -> bool:
-    """``POST /osm`` (the server fetching from Overpass) is OFF unless ``ATLAS_ALLOW_OSM``
+    """``POST /osm`` (the server fetching from Overpass) is OFF unless ``ARGUS_ATLAS_ALLOW_OSM``
     is truthy — same opt-in posture as baking; the CLI ``osm`` command needs no flag."""
     if override is not None:
         return override
-    return os.environ.get(ENV_ALLOW_OSM, "").strip().lower() in _TRUTHY
+    return (ALLOW_OSM.get() or "").lower() in _TRUTHY
 
 
 def delete_allowed(override: bool | None = None) -> bool:
-    """``POST /purge`` and ``POST /purge/{id}`` (deleting jobs) are OFF unless ``ATLAS_ALLOW_DELETE``
+    """``POST /purge`` and ``POST /purge/{id}`` (deleting jobs) are OFF unless ``ARGUS_ATLAS_ALLOW_DELETE``
     is truthy — a dev-mode tool for clearing QA leftovers; no other flag (not ``DEVMODE``) implies it."""
     if override is not None:
         return override
-    return os.environ.get(ENV_ALLOW_DELETE, "").strip().lower() in _TRUTHY
+    return (ALLOW_DELETE.get() or "").lower() in _TRUTHY
 
 
 def overpass_url(override: str | None = None) -> str:
     from argus_atlas.osm import DEFAULT_OVERPASS_URL
 
-    return override or os.environ.get(ENV_OVERPASS_URL) or DEFAULT_OVERPASS_URL
+    return override or OVERPASS_URL.get() or DEFAULT_OVERPASS_URL
 
 
 def dem_source(override: str | None = None) -> str:
     """Where ``argus-atlas dem`` finds Copernicus GLO-30 tiles: the public bucket, a mirror, or a local dir."""
     from argus_atlas.dem import DEFAULT_DEM_SOURCE
 
-    return override or os.environ.get(ENV_DEM_SOURCE) or DEFAULT_DEM_SOURCE
+    return override or DEM_SOURCE.get() or DEFAULT_DEM_SOURCE
 
 
 def _resolved(path: Path) -> Path:

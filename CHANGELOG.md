@@ -4,6 +4,8 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
 ### Changed
 
 - **argus-cortex 0.22 → 0.23** (`>=0.23.0,<0.24`) and **argus-ci v1.4.0** (suite-check and suite-rules, pinned by SHA). `argus_atlas.hashing` re-exports cortex's `sha256_file` and `sha256_cached` (same names and signatures; the cache is now keyed on the full stat fingerprint), and PNG metadata writes go through cortex's `write_atomic`.

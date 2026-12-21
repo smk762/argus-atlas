@@ -6,7 +6,7 @@ frames in order — ``controls``, ``generate``, ``georeference``, then ``done``
 or ``error`` — and leaves the job sidecar describing exactly what happened,
 including a failed alignment gate (PNG kept, no GeoTIFF).
 
-The ``ATLAS_ALLOW_BAKE`` policy is enforced by the callers (CLI, server), not
+The ``ARGUS_ATLAS_ALLOW_BAKE`` policy is enforced by the callers (CLI, server), not
 here: this module assumes the operator already opted in.
 """
 

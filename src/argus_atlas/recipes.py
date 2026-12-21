@@ -8,7 +8,7 @@ digest of its canonical JSON go into ``job.json`` (:class:`RecipeRecord`) and
 its name into the bake params, so every output says which style made it.
 
 ``--recipe`` takes a path to a recipe file, or a bare name looked up as
-``<ATLAS_RECIPES_DIR>/<name>.json``.
+``<ARGUS_ATLAS_RECIPES_DIR>/<name>.json``.
 """
 
 from __future__ import annotations

@@ -8,6 +8,14 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 ### Changed
 
+- **Settings are declared and named `ARGUS_ATLAS_*`** ([argus-cortex#409](https://github.com/smk762/argus-cortex/issues/409)).
+  Every atlas variable is declared in `argus_atlas.declared` and read through `Setting.get()`, so the suite file
+  works for all of them, and `.env.example` is generated from the declarations (CI checks it). `ATLAS_JOBS_DIR`,
+  `ATLAS_DEM_DIR`, `ATLAS_MODELS_DIR`, `ATLAS_RECIPES_DIR`, `ATLAS_BACKEND`, `ATLAS_WORKFLOW`,
+  `ATLAS_CORS_ORIGINS`, `ATLAS_TRUSTED_HOSTS`, `ATLAS_ALLOW_BAKE`, `ATLAS_ALLOW_OSM`, `ATLAS_ALLOW_DELETE`,
+  `ATLAS_OVERPASS_URL`, `ATLAS_DEM_SOURCE` and `ATLAS_GPU_PRIORITY` are now `ARGUS_ATLAS_*`. **The old names still
+  work** and log a deprecation once; compose falls back to them on the host too. `COMFYUI_BASE_URL`, `ARGUS_GPU_*`
+  and compose's own `ATLAS_*_HOST`, `ATLAS_BIND`, `ATLAS_PORT`, `ATLAS_IMAGE` and `ATLAS_VERSION` keep their names.
 - **argus-cortex 0.22 → 0.23** (`>=0.23.0,<0.24`) and **argus-ci v1.4.0** (suite-check and suite-rules, pinned by SHA). `argus_atlas.hashing` re-exports cortex's `sha256_file` and `sha256_cached` (same names and signatures; the cache is now keyed on the full stat fingerprint), and PNG metadata writes go through cortex's `write_atomic`.
 - **Python 3.11 is dropped.** The floor is 3.12; CI and the release install check run 3.12 and 3.13. The image stays on the Python of `ghcr.io/osgeo/gdal:ubuntu-small-3.11.4` (3.12).
 - **Write routes refuse a cross-site `Origin` and a DNS-rebound `Host`.** CORS still limits who can read a reply; a simple cross-site POST is now 403 unless the origin is named in `ATLAS_CORS_ORIGINS` (a `*` grants reads only) or the request is same-host as an IP, `localhost`, or a name in `ATLAS_TRUSTED_HOSTS`. Origin-less callers (curl, the CLI) still write. **Behaviour change:** `examples/flow.html` served from another origin must list that origin; `ATLAS_CORS_ORIGINS='*'` no longer lets a page on another host drive `POST /controls`, `/osm`, `/bake/stream`, `/tiles` or `/purge`.

@@ -73,7 +73,7 @@ class ComfyUIBackend:
         self.vanish_after = vanish_after
         # Default: the host-wide ARGUS_GPU_* environment; unset is no gating.
         self.gpu = gpu_coordinator if gpu_coordinator is not None else gpu.default_coordinator()
-        self.priority = priority or gpu.priority_from_env()  # ATLAS_GPU_PRIORITY, else batch
+        self.priority = priority or gpu.priority_from_env()  # ARGUS_ATLAS_GPU_PRIORITY, else batch
         self._session: gpu.TileLeases | None = None
         self._placed: dict[str, Transport] = {}
 

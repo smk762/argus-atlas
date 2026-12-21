@@ -25,7 +25,6 @@ uses its learned p95 per kind when that is larger. A refused or timed-out lease,
 from __future__ import annotations
 
 import contextlib
-import os
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import get_args
@@ -36,6 +35,7 @@ from argus_cortex.gpu import GpuCoordinator, GpuLease, GpuLeaseRefused, GpuLease
 from argus_cortex.gpu_broker import BrokerError
 from argus_cortex.gpu_wire import GpuConstraints, PriorityClass
 
+from argus_atlas.declared import GPU_PRIORITY
 from argus_atlas.errors import BackendError
 
 TENANT = "argus-atlas"
@@ -43,7 +43,7 @@ TARGET_COMFYUI = "comfyui"
 DEFAULT_PRIORITY: PriorityClass = "batch"
 # The class atlas's leases ask for, when set: `background` queues a long re-bake behind everything else, so it runs
 # only on capacity nobody else wants (with the broker in `admission: enforce`; in `observe` every lease is granted).
-ENV_PRIORITY = "ATLAS_GPU_PRIORITY"
+ENV_PRIORITY = GPU_PRIORITY.name
 
 logger = structlog.get_logger()
 
@@ -93,9 +93,9 @@ async def keep_registered(coordinator: GpuCoordinator | None = None) -> AsyncIte
 
 
 def priority_from_env() -> PriorityClass:
-    """``ATLAS_GPU_PRIORITY`` (a cortex priority class), else :data:`DEFAULT_PRIORITY`; a :class:`BackendError` for
+    """``ARGUS_ATLAS_GPU_PRIORITY`` (a cortex priority class), else :data:`DEFAULT_PRIORITY`; a :class:`BackendError` for
     anything else, so a typo never silently bakes at the wrong class."""
-    raw = os.environ.get(ENV_PRIORITY, "").strip().lower()
+    raw = (GPU_PRIORITY.get() or "").lower()
     if not raw:
         return DEFAULT_PRIORITY
     classes = get_args(PriorityClass)

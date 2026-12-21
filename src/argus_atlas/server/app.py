@@ -5,29 +5,29 @@ Routes:
     GET  /health                       cortex's ServiceHealth plus {commit, osm_allowed, delete_allowed, gdal}
     GET  /doctor                       gdal version + tools, tiler, pmtiles packer, backend reachability, bake flag
     POST /controls                     {dem, bbox, land?, long_side?, resolution?, job_id?} -> {job_id, sidecar}
-    POST /bake/stream                  NDJSON progress for one existing job; 403 unless ATLAS_ALLOW_BAKE=1
+    POST /bake/stream                  NDJSON progress for one existing job; 403 unless ARGUS_ATLAS_ALLOW_BAKE=1
     POST /tiles                        {job_id} -> TilesRecord (after the alignment gate has passed)
     GET  /jobs                         {jobs: [JobDigest]}
     GET  /jobs/{id}                    {sidecar, status}
     GET  /jobs/{id}/preview/{kind}     PNG; kind is hillshade, slope, land or fantasy (ids only, no paths)
     GET  /jobs/{id}/archive            the PMTiles bytes
     GET  /jobs/{id}/labels             the place-name GeoJSON `argus-atlas labels --job` wrote (built by the CLI only)
-    POST /purge/{id}                   {"confirm": "purge"} -> delete one job dir; 403 unless ATLAS_ALLOW_DELETE=1
+    POST /purge/{id}                   {"confirm": "purge"} -> delete one job dir; 403 unless ARGUS_ATLAS_ALLOW_DELETE=1
     POST /purge                        {"confirm": "purge"} -> delete every job dir that is not busy; same flag
 
 Paths in request bodies (the DEM, a land polygon) are resolved under
-``$ATLAS_DEM_DIR`` and refused if they escape it; jobs are addressed by id and
+``$ARGUS_ATLAS_DEM_DIR`` and refused if they escape it; jobs are addressed by id and
 every id is validated against a strict charset, so no client-supplied path is
 ever joined under the jobs root.
 
-Live baking is OFF unless ``$ATLAS_ALLOW_BAKE`` is truthy — the demo-safe
+Live baking is OFF unless ``$ARGUS_ATLAS_ALLOW_BAKE`` is truthy — the demo-safe
 posture forge and proof share. The guard is the shared
 :class:`argus_cortex.server.WriteGuard` with a predicate that refuses only the
 ``/bake`` routes, so ``POST /controls`` and ``POST /tiles`` (CPU + GDAL only)
 stay available on a GPU-less host and stored jobs remain readable. Deleting
-jobs (``/purge``) is a dev-mode tool, off unless ``$ATLAS_ALLOW_DELETE`` is
+jobs (``/purge``) is a dev-mode tool, off unless ``$ARGUS_ATLAS_ALLOW_DELETE`` is
 truthy, and refuses a job that a bake, tiles run or controls run is writing.
-``/osm`` is off unless ``$ATLAS_ALLOW_OSM`` is truthy.
+``/osm`` is off unless ``$ARGUS_ATLAS_ALLOW_OSM`` is truthy.
 
 ``/health`` is cortex's ``ServiceHealth`` with atlas's fields in ``extra``; consumers read them, so never rename
 one. ``read_only`` is ``not allow_bake``, ``osm_allowed`` is ``allow_osm`` and ``delete_allowed`` is
@@ -80,9 +80,9 @@ from argus_atlas.provenance import generator
 
 logger = structlog.get_logger()
 
-_BAKE_REFUSAL = "live baking is disabled on this host (set ATLAS_ALLOW_BAKE=1 to enable POST /bake/stream)"
-_OSM_REFUSAL = "fetching OSM from the server is disabled on this host (set ATLAS_ALLOW_OSM=1 to enable POST /osm)"
-_DELETE_REFUSAL = "deleting jobs is disabled on this host (set ATLAS_ALLOW_DELETE=1 to enable POST /purge)"
+_BAKE_REFUSAL = "live baking is disabled on this host (set ARGUS_ATLAS_ALLOW_BAKE=1 to enable POST /bake/stream)"
+_OSM_REFUSAL = "fetching OSM from the server is disabled on this host (set ARGUS_ATLAS_ALLOW_OSM=1 to enable POST /osm)"
+_DELETE_REFUSAL = "deleting jobs is disabled on this host (set ARGUS_ATLAS_ALLOW_DELETE=1 to enable POST /purge)"
 PURGE_CONFIRM = {"confirm": "purge"}
 _GDAL_TTL_S = 30.0
 INPUT_DEM_SUFFIXES = (".tif", ".tiff", ".vrt")
@@ -112,12 +112,12 @@ def _require_id(value: str) -> str:
 
 
 class ControlsRequest(BaseModel):
-    """``POST /controls``: a DEM and land file are *names under ATLAS_DEM_DIR*, never arbitrary paths."""
+    """``POST /controls``: a DEM and land file are *names under ARGUS_ATLAS_DEM_DIR*, never arbitrary paths."""
 
     dem: str
     bbox: list[float] | str
     land: str | None = None
-    # layer name -> vector file *name under ATLAS_DEM_DIR* (e.g. from `argus-atlas osm`)
+    # layer name -> vector file *name under ARGUS_ATLAS_DEM_DIR* (e.g. from `argus-atlas osm`)
     layers: dict[str, str] = Field(default_factory=dict)
     sea_level: float | None = None
     composite: bool = True
@@ -153,8 +153,8 @@ class BakeStreamRequest(BaseModel):
 
 
 class OsmRequest(BaseModel):
-    """``POST /osm``: fetch OSM layers for a bbox into ``<ATLAS_DEM_DIR>/osm/<name>/`` so
-    ``POST /controls`` can name them. Opt-in via ``ATLAS_ALLOW_OSM=1``."""
+    """``POST /osm``: fetch OSM layers for a bbox into ``<ARGUS_ATLAS_DEM_DIR>/osm/<name>/`` so
+    ``POST /controls`` can name them. Opt-in via ``ARGUS_ATLAS_ALLOW_OSM=1``."""
 
     name: str
     bbox: list[float] | str
@@ -184,7 +184,7 @@ def create_app(
 ) -> FastAPI:
     """Build the app. Omitted arguments fall back to the ``ATLAS_*`` environment.
 
-    ``allow_bake=None`` reads ``$ATLAS_ALLOW_BAKE``; unset means read-only for
+    ``allow_bake=None`` reads ``$ARGUS_ATLAS_ALLOW_BAKE``; unset means read-only for
     baking and ``GET /health`` reports ``read_only: true``.
     """
     from argus_cortex import settings
@@ -220,7 +220,7 @@ def create_app(
 
     # CORS is not a write boundary: a simple cross-site POST is delivered with no preflight.
     # Named CORS origins may write; "*" grants reads only. Same-host writes by DNS name need
-    # ATLAS_TRUSTED_HOSTS (rebinding). Origin-less callers (curl, the CLI) pass.
+    # ARGUS_ATLAS_TRUSTED_HOSTS (rebinding). Origin-less callers (curl, the CLI) pass.
     origins = config.cors_origins(cors_origins)
     named = [o for o in origins if o != "*"]
     app.add_middleware(WriteGuard, refuse=cross_site_refuse(named, trusted_hosts=config.trusted_hosts(trusted_hosts)))
@@ -351,7 +351,7 @@ def create_app(
 
     @app.get("/inputs")
     async def inputs() -> dict:
-        """What ``POST /controls`` may name: DEMs and vector files under ``ATLAS_DEM_DIR``
+        """What ``POST /controls`` may name: DEMs and vector files under ``ARGUS_ATLAS_DEM_DIR``
         (relative names, three levels deep) and the OSM extracts ``POST /osm`` / the CLI wrote."""
         dems: list[str] = []
         vectors: list[str] = []
@@ -387,8 +387,8 @@ def create_app(
 
     @app.post("/osm")
     def osm(request: OsmRequest) -> dict:
-        """Fetch OSM layers for a bbox into ``<ATLAS_DEM_DIR>/osm/<name>/``; the response names
-        each layer the way ``POST /controls`` wants it. Refused unless ``ATLAS_ALLOW_OSM=1``."""
+        """Fetch OSM layers for a bbox into ``<ARGUS_ATLAS_DEM_DIR>/osm/<name>/``; the response names
+        each layer the way ``POST /controls`` wants it. Refused unless ``ARGUS_ATLAS_ALLOW_OSM=1``."""
         from argus_atlas.osm import LAYER_PRESETS, fetch_osm
 
         _require_id(request.name)
@@ -655,7 +655,7 @@ def create_app(
 
     @app.post("/purge/{job_id}")
     async def purge_job(job_id: str, request: Request) -> dict:
-        """Delete one job and everything under its directory. Off unless ``ATLAS_ALLOW_DELETE=1``;
+        """Delete one job and everything under its directory. Off unless ``ARGUS_ATLAS_ALLOW_DELETE=1``;
         409 while the job is busy. A broken ``job.json`` does not stop it: that is a leftover too."""
         await _require_confirm(request)
         path = _job_dir_to_delete(job_id)

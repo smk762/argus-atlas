@@ -47,7 +47,7 @@ sed -i 's|diffusers_xl_depth_full.safetensors|controlnet-union-sdxl/diffusion_py
   "$ATLAS_RECIPES_HOST"/atlas-*.json
 ```
 
-`strength` (0.65) and `end_percent` (0.8) in that node are the ControlNet knobs; they live in the template on purpose. `bake` uses `--workflow` (or `ATLAS_WORKFLOW`); `chunk` and `chunks` ignore both and use the recipe's `workflow`, a path relative to the recipe file, so set `"workflow": "atlas-seam-nolora.json"` in your copy of `examples/recipes/antique.json`.
+`strength` (0.65) and `end_percent` (0.8) in that node are the ControlNet knobs; they live in the template on purpose. `bake` uses `--workflow` (or `ARGUS_ATLAS_WORKFLOW`); `chunk` and `chunks` ignore both and use the recipe's `workflow`, a path relative to the recipe file, so set `"workflow": "atlas-seam-nolora.json"` in your copy of `examples/recipes/antique.json`.
 
 ## One canvas, end to end
 
@@ -65,7 +65,7 @@ docker compose run --rm atlas controls --dem /data/dem/garda.tif --bbox $BBOX --
   --layer urban=/data/dem/osm/garda/urban.geojson
 # Open $ATLAS_JOBS_HOST/garda/hillshade.png and composite.png before spending a bake.
 
-docker compose run --rm -e ATLAS_ALLOW_BAKE=1 atlas bake /data/out/atlas/garda \
+docker compose run --rm -e ARGUS_ATLAS_ALLOW_BAKE=1 atlas bake /data/out/atlas/garda \
   --preset antique --seed 7 \
   --checkpoint sdxl/juggernautXL_ragnarokBy/juggernautXL_ragnarokBy.safetensors \
   --models-dir /data/models --workflow /data/recipes/atlas-composite.json
@@ -78,7 +78,7 @@ For a coast, add `--sea-level 0` to `controls`: OSM has no ocean polygons, and G
 ## Check it
 
 - `fantasy.tif` exists and `inspect` shows `aligned=True` with the checkpoint SHA256. If the gate failed, there is a `fantasy.png` and no GeoTIFF; see the README's *When it fails*.
-- Drape it: `docker compose up -d serve` with `ATLAS_CORS_ORIGINS='http://localhost:8106,http://127.0.0.1:8106'`, serve `examples/` with any static server (`python3 -m http.server 8106 --directory examples`), and open `viewer.html?server=http://<host>:8105&job=garda`. Slide the opacity: coastline and ridges must line up with the basemap. `flow.html?server=...` runs the whole flow from the browser when the server has `ATLAS_ALLOW_BAKE=1` and `ATLAS_ALLOW_OSM=1`, with `$ATLAS_DEM_HOST` writable (`POST /osm` writes under `/data/dem/osm/`).
+- Drape it: `docker compose up -d serve` with `ARGUS_ATLAS_CORS_ORIGINS='http://localhost:8106,http://127.0.0.1:8106'`, serve `examples/` with any static server (`python3 -m http.server 8106 --directory examples`), and open `viewer.html?server=http://<host>:8105&job=garda`. Slide the opacity: coastline and ridges must line up with the basemap. `flow.html?server=...` runs the whole flow from the browser when the server has `ARGUS_ATLAS_ALLOW_BAKE=1` and `ARGUS_ATLAS_ALLOW_OSM=1`, with `$ATLAS_DEM_HOST` writable (`POST /osm` writes under `/data/dem/osm/`).
 
   ![flow.html after a bake: OSM layers, controls, bake log and the drape](https://raw.githubusercontent.com/smk762/argus-atlas/main/docs/img/flow-sirmione.jpg)
 - Every output carries its request: `exiftool fantasy.png` (ImageDescription), `gdalinfo fantasy.tif` (`TIFFTAG_IMAGEDESCRIPTION`), and the `argus_bake` key in the PMTiles metadata.
@@ -88,7 +88,7 @@ For a coast, add `--sea-level 0` to `controls`: OSM has no ocean polygons, and G
 Once one canvas looks right, grow a region from a recipe:
 
 ```bash
-docker compose run --rm -e ATLAS_ALLOW_BAKE=1 atlas chunks \
+docker compose run --rm -e ARGUS_ATLAS_ALLOW_BAKE=1 atlas chunks \
   --tile 10/1009/640 --rings 1 --recipe antique --sea-level 0 --allow-missing \
   --land /data/dem/land.gpkg --out /data/out/atlas/antique
 docker compose run --rm atlas mosaic /data/out/atlas/antique --out /data/out/atlas/antique.pmtiles

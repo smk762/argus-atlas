@@ -1,7 +1,7 @@
 """argus-atlas CLI — ``doctor``, ``dem``, ``osm``, ``controls``, ``bake``, ``tiles``, ``chunk``, ``labels``, ``inspect``, ``serve``.
 
 Everything works without the HTTP server or studio: ``controls`` needs only
-GDAL, ``bake`` needs a reachable ComfyUI and ``ATLAS_ALLOW_BAKE=1``, ``tiles``
+GDAL, ``bake`` needs a reachable ComfyUI and ``ARGUS_ATLAS_ALLOW_BAKE=1``, ``tiles``
 needs GDAL plus the ``tiles`` extra. ``serve`` is the thin wrapper studio uses.
 """
 
@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import secrets
 import sys
 from pathlib import Path
@@ -150,7 +149,7 @@ def doctor(json_out: bool = Option(False, "--json", help="Machine-readable repor
         state = f"reachable, version {b['version']}" if b["reachable"] else f"unreachable ({b['detail']})"
         typer.echo(f"backend:     {b['name']} — {state}")
         typer.echo(
-            f"bake:        {'ALLOWED (ATLAS_ALLOW_BAKE)' if report['bake_allowed'] else 'disabled (set ATLAS_ALLOW_BAKE=1)'}"
+            f"bake:        {'ALLOWED (ARGUS_ATLAS_ALLOW_BAKE)' if report['bake_allowed'] else 'disabled (set ARGUS_ATLAS_ALLOW_BAKE=1)'}"
         )
         typer.echo(f"jobs dir:    {report['jobs_dir']}")
         typer.echo(f"dem dir:     {report['dem_dir']}")
@@ -238,7 +237,9 @@ def dem(
     margin: int | None = Option(None, "--margin", help="With --tile: the chunk's margin in px, as for `chunk` (128)"),
     out: Path = Option(..., "--out", "-o", help="GeoTIFF to write (provenance in <out>.json beside it)"),
     source: str | None = Option(
-        None, "--source", help="GLO-30 bucket URL, mirror or local dir of <key>/<key>.tif (default $ATLAS_DEM_SOURCE)"
+        None,
+        "--source",
+        help="GLO-30 bucket URL, mirror or local dir of <key>/<key>.tif (default $ARGUS_ATLAS_DEM_SOURCE)",
     ),
     allow_missing: bool = Option(
         False, "--allow-missing", help="Fill tiles the source lacks (all-ocean ones) with 0 m instead of failing"
@@ -297,16 +298,17 @@ def osm(
     out: Path = Option(..., "--out", "-o", help="Directory for extract.osm, <layer>.geojson and osm.json"),
     layers: str = Option("water,roads,forest,urban", "--layers", help="Comma-separated OSM layer presets"),
     zoom: int = Option(11, "--zoom", "-z", min=0, max=19, help="Target zoom (the job's native zoom) for scale rules"),
-    overpass_url: str = Option(None, "--overpass-url", help="Overpass endpoint (default $ATLAS_OVERPASS_URL)"),
+    overpass_url: str = Option(None, "--overpass-url", help="Overpass endpoint (default $ARGUS_ATLAS_OVERPASS_URL)"),
 ) -> None:
     """Fetch OSM features for an AOI from Overpass into per-layer GeoJSON for `controls --layer`. Needs the network."""
+    from argus_atlas.declared import OVERPASS_URL
     from argus_atlas.osm import DEFAULT_OVERPASS_URL, LAYER_PRESETS, fetch_osm
 
     names = [n.strip() for n in layers.split(",") if n.strip()]
     unknown = [n for n in names if n not in LAYER_PRESETS]
     if unknown:
         _fail(f"unknown OSM layer(s) {', '.join(unknown)}; choose from {', '.join(LAYER_PRESETS)}", EXIT_INPUT)
-    url = overpass_url or os.environ.get("ATLAS_OVERPASS_URL") or DEFAULT_OVERPASS_URL
+    url = overpass_url or OVERPASS_URL.get() or DEFAULT_OVERPASS_URL
     try:
         manifest = fetch_osm(BBox.parse(bbox), out, names, zoom, url=url)
     except AtlasError as exc:
@@ -355,14 +357,14 @@ def bake(
     cfg: float | None = Option(None, "--cfg"),
     denoise: float | None = Option(None, "--denoise", min=0.0, max=1.0, help="img2img strength"),
     models_dir: Path | None = Option(
-        None, "--models-dir", help="Where checkpoints/LoRAs are hashed from (default $ATLAS_MODELS_DIR)"
+        None, "--models-dir", help="Where checkpoints/LoRAs are hashed from (default $ARGUS_ATLAS_MODELS_DIR)"
     ),
     workflow: Path | None = Option(
-        None, "--workflow", help="ComfyUI API-format template (default $ATLAS_WORKFLOW or packaged)"
+        None, "--workflow", help="ComfyUI API-format template (default $ARGUS_ATLAS_WORKFLOW or packaged)"
     ),
     comfyui_url: str | None = Option(None, "--comfyui-url", help="Default $COMFYUI_BASE_URL"),
 ) -> None:
-    """Paint the controls through ComfyUI and stamp the result to fantasy.tif. Refuses unless ATLAS_ALLOW_BAKE=1."""
+    """Paint the controls through ComfyUI and stamp the result to fantasy.tif. Refuses unless ARGUS_ATLAS_ALLOW_BAKE=1."""
     if not config.bake_allowed():
         _fail(f"refusing to bake: set {config.ENV_ALLOW_BAKE}=1 to enable live generation on this host", EXIT_REFUSED)
 
@@ -446,9 +448,11 @@ def tiles(
 @app.command()
 def chunk(
     tile: str = Option(..., "--tile", "-t", help="XYZ tile z/x/y to bake as one chunk"),
-    recipe: str = Option(..., "--recipe", "-r", help="Recipe file, or a name under $ATLAS_RECIPES_DIR"),
+    recipe: str = Option(..., "--recipe", "-r", help="Recipe file, or a name under $ARGUS_ATLAS_RECIPES_DIR"),
     dem: Path = Option(..., "--dem", help="Source DEM (GeoTIFF or VRT) covering the tile and its margin"),
-    out: Path | None = Option(None, "--out", "-o", help="Job directory (default $ATLAS_JOBS_DIR/<recipe>-<z>-<x>-<y>)"),
+    out: Path | None = Option(
+        None, "--out", "-o", help="Job directory (default $ARGUS_ATLAS_JOBS_DIR/<recipe>-<z>-<x>-<y>)"
+    ),
     neighbours: Path | None = Option(
         None, "--neighbours", help="Where the recipe's other chunk jobs live (default: the parent of --out)"
     ),
@@ -469,9 +473,9 @@ def chunk(
     composite: bool = Option(True, "--composite/--no-composite", help="Paint composite.png from the known layers"),
     resampling: str | None = Option(None, "--resampling", help="gdalwarp method; default: auto by upsampling ratio"),
     controls_only: bool = Option(
-        False, "--controls-only", help="Stop after the controls and seam controls (no GPU, no ATLAS_ALLOW_BAKE)"
+        False, "--controls-only", help="Stop after the controls and seam controls (no GPU, no ARGUS_ATLAS_ALLOW_BAKE)"
     ),
-    models_dir: Path | None = Option(None, "--models-dir", help="Default $ATLAS_MODELS_DIR"),
+    models_dir: Path | None = Option(None, "--models-dir", help="Default $ARGUS_ATLAS_MODELS_DIR"),
     comfyui_url: str | None = Option(None, "--comfyui-url", help="Default $COMFYUI_BASE_URL"),
     z_factor: str | None = Option(None, "--z-factor", help=Z_FACTOR_HELP + "; default: the recipe's (auto)"),
     vertical_exaggeration: float | None = Option(
@@ -550,16 +554,16 @@ def chunks(
     rings: int = Option(0, "--rings", min=0, help="With --tile: rings of chunks around it (1 = 3x3, 3 = 7x7)"),
     bbox: str | None = Option(None, "--bbox", help="Instead of --tile: every chunk at --zoom touching this box"),
     zoom: int | None = Option(None, "--zoom", "-z", min=0, help="With --bbox: the chunk zoom"),
-    recipe: str = Option(..., "--recipe", "-r", help="Recipe file, or a name under $ATLAS_RECIPES_DIR"),
+    recipe: str = Option(..., "--recipe", "-r", help="Recipe file, or a name under $ARGUS_ATLAS_RECIPES_DIR"),
     out: Path | None = Option(
-        None, "--out", "-o", help="Style dir holding the chunk jobs (default $ATLAS_JOBS_DIR/<recipe>)"
+        None, "--out", "-o", help="Style dir holding the chunk jobs (default $ARGUS_ATLAS_JOBS_DIR/<recipe>)"
     ),
     inputs: Path | None = Option(
         None, "--inputs", help="Where the block's DEM and OSM are fetched and reused (default <out>/.block)"
     ),
     dem: Path | None = Option(None, "--dem", help="Use this DEM (GeoTIFF/VRT covering the block) instead of fetching"),
     dem_source: str | None = Option(
-        None, "--dem-source", help="GLO-30 source for the fetch (default $ATLAS_DEM_SOURCE)"
+        None, "--dem-source", help="GLO-30 source for the fetch (default $ARGUS_ATLAS_DEM_SOURCE)"
     ),
     allow_missing: bool = Option(False, "--allow-missing", help="Fill absent (all-ocean) GLO-30 tiles with 0 m"),
     max_tiles: int = Option(16, "--max-tiles", min=1, help="GLO-30 tile budget for the block's DEM fetch"),
@@ -578,9 +582,9 @@ def chunks(
     margin: int = Option(128, "--margin", help="Px of neighbour context on every side, a multiple of 32"),
     plan_only: bool = Option(False, "--plan", help="Print the plan (order, sea chunks, done chunks) and stop"),
     controls_only: bool = Option(
-        False, "--controls-only", help="Stop each chunk after its controls (no GPU, no ATLAS_ALLOW_BAKE)"
+        False, "--controls-only", help="Stop each chunk after its controls (no GPU, no ARGUS_ATLAS_ALLOW_BAKE)"
     ),
-    models_dir: Path | None = Option(None, "--models-dir", help="Default $ATLAS_MODELS_DIR"),
+    models_dir: Path | None = Option(None, "--models-dir", help="Default $ARGUS_ATLAS_MODELS_DIR"),
     comfyui_url: str | None = Option(None, "--comfyui-url", help="Default $COMFYUI_BASE_URL"),
     z_factor: str | None = Option(None, "--z-factor", help=Z_FACTOR_HELP + "; default: the recipe's (auto)"),
     vertical_exaggeration: float | None = Option(
@@ -852,9 +856,11 @@ def inspect(
 def serve(
     port: int = Option(config.DEFAULT_PORT, "--port", "-p"),
     host: str = Option("127.0.0.1", "--host"),
-    cors: bool = Option(False, "--cors", help="Enable CORS for $ATLAS_CORS_ORIGINS (default http://localhost:3000)"),
+    cors: bool = Option(
+        False, "--cors", help="Enable CORS for $ARGUS_ATLAS_CORS_ORIGINS (default http://localhost:3000)"
+    ),
     allow_bake: bool | None = Option(
-        None, "--allow-bake/--no-allow-bake", help="Enable POST /bake/stream (default: $ATLAS_ALLOW_BAKE)"
+        None, "--allow-bake/--no-allow-bake", help="Enable POST /bake/stream (default: $ARGUS_ATLAS_ALLOW_BAKE)"
     ),
 ) -> None:
     """Start the argus-atlas micro-server (FastAPI) on :8105."""

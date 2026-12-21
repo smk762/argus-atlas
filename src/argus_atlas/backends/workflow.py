@@ -138,7 +138,7 @@ def render_workflow(template: dict, values: dict[str, object]) -> dict:
     if not lora_given and lora_slots:
         raise BackendError(
             f"workflow template uses {', '.join(lora_slots)} but no LoRA was supplied (--lora), "
-            "or point ATLAS_WORKFLOW at a template without a LoRA slot"
+            "or point ARGUS_ATLAS_WORKFLOW at a template without a LoRA slot"
         )
 
     unsupplied = sorted(p for p in used if p in values and values[p] is None)

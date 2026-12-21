@@ -103,21 +103,49 @@ def test_refuses_too_many_tiles_and_a_wrong_suffix(tmp_path: Path) -> None:
 
 def test_tile_exists_over_http(monkeypatch: pytest.MonkeyPatch) -> None:
     def answer(code: int | None):
-        def urlopen(req, timeout):  # noqa: ANN001, ANN202
+        def open_(req, timeout):  # noqa: ANN001, ANN202
             assert req.get_method() == "HEAD" and req.full_url.endswith(f"{KEY}/{KEY}.tif")
             if code is None:
                 return io.BytesIO(b"")
             raise urllib.error.HTTPError(req.full_url, code, "x", {}, None)  # type: ignore[arg-type]
 
-        return urlopen
+        return open_
 
-    monkeypatch.setattr(dem.urllib.request, "urlopen", answer(None))
+    monkeypatch.setattr(dem._OPENER, "open", answer(None))
     assert dem.tile_exists("https://bucket.test", KEY)
-    monkeypatch.setattr(dem.urllib.request, "urlopen", answer(404))
+    monkeypatch.setattr(dem._OPENER, "open", answer(404))
     assert not dem.tile_exists("https://bucket.test", KEY)
-    monkeypatch.setattr(dem.urllib.request, "urlopen", answer(503))
+    monkeypatch.setattr(dem._OPENER, "open", answer(503))
     with pytest.raises(dem.DemSourceError, match="HTTP 503"):
         dem.tile_exists("https://bucket.test", KEY)
+
+
+@pytest.mark.parametrize("location", ["file:///etc/passwd", "ftp://127.0.0.1:9/x"])
+def test_tile_exists_refuses_a_redirect_off_http(location: str) -> None:
+    """A DEM source that 302s to file: or ftp: must not be followed."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    class Redirect(BaseHTTPRequestHandler):
+        def do_HEAD(self) -> None:  # noqa: N802
+            self.send_response(302)
+            self.send_header("Location", location)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A003
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), Redirect)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        source = f"http://127.0.0.1:{server.server_address[1]}"
+        # urllib refuses a file: redirect as HTTP 302; an ftp: redirect has no handler. Neither is followed.
+        with pytest.raises(dem.DemSourceError):
+            dem.tile_exists(source, KEY, timeout=2)
+    finally:
+        server.shutdown()
+        thread.join(timeout=2)
 
 
 @requires_gdal

@@ -279,6 +279,19 @@ def test_blend_and_crop_commands_are_told_apart_from_the_controls() -> None:
         assert not is_bake_command(GdalCommand(tool=argv[0], argv=argv))
 
 
+def test_seam_commands_are_told_apart_from_the_controls() -> None:
+    from argus_atlas.chunks import is_seam_command
+
+    job = Path("/jobs/j")
+    assert is_seam_command(GdalCommand(tool="gdal_translate", argv=["gdal_translate", str(job / "seam_init.tif")]))
+    assert is_seam_command(GdalCommand(tool="gdalwarp", argv=["gdalwarp", "n.tif", str(job / "seam_init.tif")]))
+    assert is_seam_command(GdalCommand(tool="gdal_rasterize", argv=["gdal_rasterize", str(job / "seam_mask.tif")]))
+    assert is_seam_command(
+        GdalCommand(tool="gdal_proximity", argv=["gdal_proximity.py", str(job / "seam_distance.tif")])
+    )
+    assert not is_seam_command(GdalCommand(tool="gdalwarp", argv=["gdalwarp", str(job / "dem_warped.tif")]))
+
+
 @requires_gdal
 def test_a_rebake_replaces_the_blend_and_crop_commands(dem: Path, tmp_path: Path, models_dir: Path) -> None:
     _chunk(dem, tmp_path, A, models_dir)
@@ -489,6 +502,23 @@ def test_seams_rerun_drops_footprints_of_gone_neighbours(dem: Path, tmp_path: Pa
     assert _stats(b_dir / "seam_mask.png")[0]["minimum"] == 255
 
 
+@requires_gdal
+def test_a_seam_rerun_keeps_one_set_of_seam_commands(dem: Path, tmp_path: Path) -> None:
+    from argus_atlas.chunks import build_seams, is_seam_command
+    from argus_atlas.jobs import load_sidecar
+
+    job_dir = tmp_path / "antique-14-8650-5890"
+    first = run_chunk(dem, A, RECIPE, job_dir, size=SIZE, margin=MARGIN, controls_only=True)
+    seam = [c for c in first.commands if is_seam_command(c)]
+    assert seam, "the first seam pass records its commands"
+    again = build_seams(job_dir, load_sidecar(job_dir), [])
+    assert len([c for c in again.commands if is_seam_command(c)]) == len(seam)
+    assert len(again.commands) == len(first.commands), "a re-run replaces the last seam commands"
+    third = build_seams(job_dir, load_sidecar(job_dir), [])
+    assert len(third.commands) == len(first.commands)
+    assert load_sidecar(job_dir).commands == third.commands
+
+
 def _hand_written_chunk(root: Path, tile: str) -> Path:
     """A published chunk of ``antique`` written by hand (no GDAL): job.json plus a crop with its digest."""
     from argus_atlas.models import BakeRecord, FileRef, ModelRef
@@ -580,7 +610,7 @@ def test_seams_of_a_relative_job_dir_land_in_it(dem: Path, tmp_path: Path, model
 
 def test_an_invalid_chunk_ends_the_stream_with_an_error_frame(tmp_path: Path) -> None:
     events = []
-    with pytest.raises(AtlasError):
+    with pytest.raises(AtlasError, match="not/a/tile"):
         run_chunk(
             tmp_path / "dem.tif", "not/a/tile", RECIPE, tmp_path / "job", controls_only=True, progress=events.append
         )

@@ -234,8 +234,10 @@ def test_controls_rerun_on_the_same_grid_keeps_labels(dem: Path, ne_places: Path
     job_dir = tmp_path / "rerun"
     build_controls(dem, TEST_BBOX, job_dir, long_side=TEST_LONG_SIDE)
     record = labels.label_job(job_dir, ne_places, zoom=6)
+    assert record is not None
     again = build_controls(dem, TEST_BBOX, job_dir, long_side=TEST_LONG_SIDE)  # a re-bake's controls step
-    assert again.labels == record and any("-spat" in c.argv for c in again.commands)
+    assert again.labels is not None and again.labels == record and any("-spat" in c.argv for c in again.commands)
+    assert (job_dir / labels.LABELS_NAME).is_file()
 
     moved = BBox(west=TEST_BBOX.west, south=TEST_BBOX.south, east=TEST_BBOX.east - 0.01, north=TEST_BBOX.north)
     assert build_controls(dem, moved, job_dir, long_side=TEST_LONG_SIDE).labels is None  # another grid drops them

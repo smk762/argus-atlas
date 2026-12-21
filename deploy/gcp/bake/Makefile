@@ -4,6 +4,7 @@
 #   make bake SCRIPT=my-bake.sh && make tail  a script of commands, in tmux; re-run it after a preemption
 #   make pull DEST=./jobs                     copy the finished jobs home
 #   make publish [SRC=antique] [PREFIX=..]    copy finished jobs to R2 (needs publish_r2; copy only)
+#                                           omit SRC to copy every job
 VM     := atlas-bake
 ZONE   := $(shell terraform output -raw zone 2>/dev/null)
 BUCKET := $(shell terraform output -raw data_bucket 2>/dev/null)

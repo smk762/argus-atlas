@@ -6,7 +6,7 @@ frames in order — ``controls``, ``generate``, ``georeference``, then ``done``
 or ``error`` — and leaves the job sidecar describing exactly what happened,
 including a failed alignment gate (PNG kept, no GeoTIFF).
 
-The ``ATLAS_ALLOW_BAKE`` policy is enforced by the callers (CLI, server), not
+The ``ARGUS_ATLAS_ALLOW_BAKE`` policy is enforced by the callers (CLI, server), not
 here: this module assumes the operator already opted in.
 """
 
@@ -24,7 +24,7 @@ from argus_atlas.backends.base import BakeBackend, BakeRequest, hash_model, make
 from argus_atlas.chunks import is_bake_command
 from argus_atlas.georef import FANTASY_PNG, FANTASY_TIF, AlignmentError, stamp
 from argus_atlas.hashing import sha256_file
-from argus_atlas.jobs import CONTROL_STAGES, load_sidecar, save_sidecar
+from argus_atlas.jobs import CONTROL_STAGES, load_sidecar, save_sidecar, sidecar_lock
 from argus_atlas.metadata import bake_payload, embed_png, payload_json
 from argus_atlas.models import AtlasError, BakeParams, BakeRecord, FileRef, JobSidecar, ProgressEvent
 from argus_atlas.provenance import generator
@@ -37,6 +37,31 @@ ProgressSink = Callable[[ProgressEvent], None]
 # moved onto ``fantasy.png``, so a failed bake never leaves job.json describing
 # a half-written or foreign canvas.
 FANTASY_PART = "fantasy.part.png"
+
+
+def _save_bake_sidecar(job_dir: Path, sidecar: JobSidecar) -> JobSidecar:
+    """Write the bake's fields without dropping a labels (or other) save that landed during the bake.
+
+    ``run_bake`` holds its sidecar in memory for the whole paint. ``save_sidecar`` locks the
+    write, but a stale in-memory copy would still replace ``job.json``. Re-read under the lock
+    and keep the on-disk labels and non-bake commands.
+    """
+    with sidecar_lock(job_dir):
+        current = load_sidecar(job_dir)
+        kept = [command for command in current.commands if not is_bake_command(command)]
+        baked = [command for command in sidecar.commands if is_bake_command(command)]
+        merged = current.model_copy(
+            update={
+                "bake": sidecar.bake,
+                "tiles": sidecar.tiles,
+                "timings": sidecar.timings,
+                "recipe": sidecar.recipe,
+                "chunk": sidecar.chunk,
+                "commands": [*kept, *baked],
+            }
+        )
+        save_sidecar(job_dir, merged, locked=True)
+        return merged
 
 
 def verify_controls(job_dir: Path, sidecar: JobSidecar) -> dict[str, Path]:
@@ -147,7 +172,7 @@ def run_bake(
                 generator=generator(),
             )
             sidecar.tiles = None
-            save_sidecar(job_dir, sidecar)
+            sidecar = _save_bake_sidecar(job_dir, sidecar)
             recorded = True
             raise
 
@@ -169,7 +194,7 @@ def run_bake(
         sidecar.timings = timings
         if sidecar.chunk is not None:
             sidecar.chunk = sidecar.chunk.model_copy(update={"image": None, "blend": None})
-        save_sidecar(job_dir, sidecar)
+        sidecar = _save_bake_sidecar(job_dir, sidecar)
         recorded = True
         if sidecar.chunk is not None:
             from argus_atlas.chunks import blend_chunk, crop_chunk
@@ -193,13 +218,13 @@ def run_bake(
                 sidecar.timings = timings
                 detail = str(exc) if isinstance(exc, AtlasError) else f"{type(exc).__name__}: {exc}"
                 sidecar.bake = sidecar.bake.model_copy(update={"error": f"crop failed: {detail}"})
-                save_sidecar(job_dir, sidecar)
+                sidecar = _save_bake_sidecar(job_dir, sidecar)
                 raise
             sidecar.chunk = sidecar.chunk.model_copy(update={"image": image})
             sidecar.commands = [*sidecar.commands, command]
             lap("crop")
             sidecar.timings = timings
-            save_sidecar(job_dir, sidecar)
+            sidecar = _save_bake_sidecar(job_dir, sidecar)
         emit("done", f"{tif.name} aligned to the canvas; run tiles to cut the archive")
         logger.info("bake.done", job_id=job_id)
         return sidecar
@@ -224,6 +249,6 @@ def _invalidate(job_dir: Path, sidecar: JobSidecar, timings: dict[str, float]) -
     if sidecar.chunk is not None:
         sidecar.chunk = sidecar.chunk.model_copy(update={"image": None, "blend": None})
     try:
-        save_sidecar(job_dir, sidecar)
+        _save_bake_sidecar(job_dir, sidecar)
     except Exception as exc:  # noqa: BLE001 - the original failure is the one to report
         logger.warning("bake.invalidate_failed", job_id=sidecar.job_id, error=str(exc))

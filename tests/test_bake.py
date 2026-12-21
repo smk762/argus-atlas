@@ -9,8 +9,8 @@ from argus_atlas.backends.base import BackendError
 from argus_atlas.bake import run_bake
 from argus_atlas.georef import AlignmentError
 from argus_atlas.hashing import sha256_file
-from argus_atlas.jobs import copy_job, load_sidecar
-from argus_atlas.models import AtlasError, BakeParams, JobSidecar, ProgressEvent
+from argus_atlas.jobs import copy_job, load_sidecar, save_sidecar
+from argus_atlas.models import AtlasError, BakeParams, FileRef, JobSidecar, LabelsRecord, ProgressEvent
 from argus_atlas.provenance import generator
 from tests.conftest import requires_gdal
 from tests.fakebackend import FakeBackend
@@ -51,6 +51,40 @@ def test_off_by_one_fails_gate_keeps_png_records_failure(job: tuple[Path, JobSid
     assert sidecar.status == "unaligned"
     assert sidecar.bake is not None and not sidecar.bake.aligned and sidecar.bake.geotiff is None
     assert sidecar.bake.error and "canvas" in sidecar.bake.error
+
+
+def test_a_failed_rebake_removes_the_previous_geotiff(job: tuple[Path, JobSidecar], models_dir: Path) -> None:
+    job_dir, _ = job
+    run_bake(job_dir, PARAMS, FakeBackend(), models_root=models_dir)
+    assert (job_dir / "fantasy.tif").is_file()
+    with pytest.raises(AlignmentError):
+        run_bake(job_dir, PARAMS, FakeBackend(offset=(0, 1)), models_root=models_dir)
+    assert (job_dir / "fantasy.png").is_file()
+    assert not (job_dir / "fantasy.tif").exists()
+    sidecar = load_sidecar(job_dir)
+    assert sidecar.bake is not None and sidecar.bake.geotiff is None and not sidecar.bake.aligned
+
+
+def test_a_labels_save_during_a_bake_is_kept(job: tuple[Path, JobSidecar], models_dir: Path) -> None:
+    job_dir, _ = job
+    record = LabelsRecord(
+        source=FileRef(path=str(job_dir / "places.geojson"), sha256="ab" * 32),
+        scheme="naturalearth",
+        zoom=6,
+        cutoff="SCALERANK <= 4",
+        count=1,
+        file=FileRef(path="labels.geojson", sha256="cd" * 32),
+        completed_at="2026-01-01T00:00:00Z",
+    )
+
+    class LabelDuringPaint(FakeBackend):
+        def generate(self, request, out_png, progress=None):  # noqa: ANN001
+            current = load_sidecar(out_png.parent)
+            save_sidecar(out_png.parent, current.model_copy(update={"labels": record}))
+            return super().generate(request, out_png, progress)
+
+    run_bake(job_dir, PARAMS, LabelDuringPaint(), models_root=models_dir)
+    assert load_sidecar(job_dir).labels == record
 
 
 def test_missing_model_fails_before_generation(job: tuple[Path, JobSidecar], models_dir: Path) -> None:

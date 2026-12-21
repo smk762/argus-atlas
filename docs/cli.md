@@ -89,7 +89,7 @@ $ argus-atlas dem [OPTIONS]
 * `--size <int>`: With --tile: the chunk&#x27;s tile side in px, as for `chunk` (1024)
 * `--margin <int>`: With --tile: the chunk&#x27;s margin in px, as for `chunk` (128)
 * `-o, --out <path>`: GeoTIFF to write (provenance in &lt;out&gt;.json beside it)  [required]
-* `--source <str>`: GLO-30 bucket URL, mirror or local dir of &lt;key&gt;/&lt;key&gt;.tif (default $ATLAS_DEM_SOURCE)
+* `--source <str>`: GLO-30 bucket URL, mirror or local dir of &lt;key&gt;/&lt;key&gt;.tif (default $ARGUS_ATLAS_DEM_SOURCE)
 * `--allow-missing`: Fill tiles the source lacks (all-ocean ones) with 0 m instead of failing
 * `--cover`: Snap the window outward so the output contains the whole bbox (default: inside it)
 * `--max-tiles <int range>`: Refuse an AOI touching more GLO-30 tiles than this  [default: 16; x&gt;=1]
@@ -111,7 +111,7 @@ $ argus-atlas osm [OPTIONS]
 * `-o, --out <path>`: Directory for extract.osm, &lt;layer&gt;.geojson and osm.json  [required]
 * `--layers <str>`: Comma-separated OSM layer presets  [default: water,roads,forest,urban]
 * `-z, --zoom <int range>`: Target zoom (the job&#x27;s native zoom) for scale rules  [default: 11; 0&lt;=x&lt;=19]
-* `--overpass-url <str>`: Overpass endpoint (default $ATLAS_OVERPASS_URL)
+* `--overpass-url <str>`: Overpass endpoint (default $ARGUS_ATLAS_OVERPASS_URL)
 * `--help`: Show this message and exit.
 
 ## `argus-atlas presets`
@@ -131,7 +131,7 @@ $ argus-atlas presets [OPTIONS]
 
 ## `argus-atlas bake`
 
-Paint the controls through ComfyUI and stamp the result to fantasy.tif. Refuses unless ATLAS_ALLOW_BAKE=1.
+Paint the controls through ComfyUI and stamp the result to fantasy.tif. Refuses unless ARGUS_ATLAS_ALLOW_BAKE=1.
 
 **Usage**:
 
@@ -156,8 +156,8 @@ $ argus-atlas bake [OPTIONS] {job}
 * `--steps <int range>`: [x&gt;=1]
 * `--cfg <float>`
 * `--denoise <float range>`: img2img strength  [0.0&lt;=x&lt;=1.0]
-* `--models-dir <path>`: Where checkpoints/LoRAs are hashed from (default $ATLAS_MODELS_DIR)
-* `--workflow <path>`: ComfyUI API-format template (default $ATLAS_WORKFLOW or packaged)
+* `--models-dir <path>`: Where checkpoints/LoRAs are hashed from (default $ARGUS_ATLAS_MODELS_DIR)
+* `--workflow <path>`: ComfyUI API-format template (default $ARGUS_ATLAS_WORKFLOW or packaged)
 * `--comfyui-url <str>`: Default $COMFYUI_BASE_URL
 * `--help`: Show this message and exit.
 
@@ -195,9 +195,9 @@ $ argus-atlas chunk [OPTIONS]
 **Options**:
 
 * `-t, --tile <str>`: XYZ tile z/x/y to bake as one chunk  [required]
-* `-r, --recipe <str>`: Recipe file, or a name under $ATLAS_RECIPES_DIR  [required]
+* `-r, --recipe <str>`: Recipe file, or a name under $ARGUS_ATLAS_RECIPES_DIR  [required]
 * `--dem <path>`: Source DEM (GeoTIFF or VRT) covering the tile and its margin  [required]
-* `-o, --out <path>`: Job directory (default $ATLAS_JOBS_DIR/&lt;recipe&gt;-&lt;z&gt;-&lt;x&gt;-&lt;y&gt;)
+* `-o, --out <path>`: Job directory (default $ARGUS_ATLAS_JOBS_DIR/&lt;recipe&gt;-&lt;z&gt;-&lt;x&gt;-&lt;y&gt;)
 * `--neighbours <path>`: Where the recipe&#x27;s other chunk jobs live (default: the parent of --out)
 * `--size <int>`: Tile side in px: 256, 512 or 1024 (native zoom = z + log2(size/256))  [default: 1024]
 * `--margin <int>`: Px of neighbour context on every side, a multiple of 32  [default: 128]
@@ -209,8 +209,8 @@ $ argus-atlas chunk [OPTIONS]
 * `--sea-level <float>`: Metres: add a &#x27;sea&#x27; mask of DEM cells at or below this
 * `--composite / --no-composite`: Paint composite.png from the known layers  [default: composite]
 * `--resampling <str>`: gdalwarp method; default: auto by upsampling ratio
-* `--controls-only`: Stop after the controls and seam controls (no GPU, no ATLAS_ALLOW_BAKE)
-* `--models-dir <path>`: Default $ATLAS_MODELS_DIR
+* `--controls-only`: Stop after the controls and seam controls (no GPU, no ARGUS_ATLAS_ALLOW_BAKE)
+* `--models-dir <path>`: Default $ARGUS_ATLAS_MODELS_DIR
 * `--comfyui-url <str>`: Default $COMFYUI_BASE_URL
 * `--z-factor <str>`: Height scale for hillshade and slope: &#x27;auto&#x27; corrects Web Mercator&#x27;s 1/cos(latitude) stretch at the canvas centre; a number is used as is (&#x27;off&#x27; = 1, the uncorrected relief before 0.3.0); default: the recipe&#x27;s (auto)
 * `--vertical-exaggeration, --ve <float range>`: Vertical exaggeration on top of --z-factor: final z = z factor x this; default: the recipe&#x27;s (1)  [x&gt;=0.0]
@@ -232,11 +232,11 @@ $ argus-atlas chunks [OPTIONS]
 * `--rings <int range>`: With --tile: rings of chunks around it (1 = 3x3, 3 = 7x7)  [default: 0; x&gt;=0]
 * `--bbox <str>`: Instead of --tile: every chunk at --zoom touching this box
 * `-z, --zoom <int range>`: With --bbox: the chunk zoom  [x&gt;=0]
-* `-r, --recipe <str>`: Recipe file, or a name under $ATLAS_RECIPES_DIR  [required]
-* `-o, --out <path>`: Style dir holding the chunk jobs (default $ATLAS_JOBS_DIR/&lt;recipe&gt;)
+* `-r, --recipe <str>`: Recipe file, or a name under $ARGUS_ATLAS_RECIPES_DIR  [required]
+* `-o, --out <path>`: Style dir holding the chunk jobs (default $ARGUS_ATLAS_JOBS_DIR/&lt;recipe&gt;)
 * `--inputs <path>`: Where the block&#x27;s DEM and OSM are fetched and reused (default &lt;out&gt;/.block)
 * `--dem <path>`: Use this DEM (GeoTIFF/VRT covering the block) instead of fetching
-* `--dem-source <str>`: GLO-30 source for the fetch (default $ATLAS_DEM_SOURCE)
+* `--dem-source <str>`: GLO-30 source for the fetch (default $ARGUS_ATLAS_DEM_SOURCE)
 * `--allow-missing`: Fill absent (all-ocean) GLO-30 tiles with 0 m
 * `--max-tiles <int range>`: GLO-30 tile budget for the block&#x27;s DEM fetch  [default: 16; x&gt;=1]
 * `--osm-layers <str>`: OSM layer presets fetched once for the block and burnt as controls (&#x27;&#x27; = none)  [default: water,rivers,roads,forest,urban]
@@ -247,8 +247,8 @@ $ argus-atlas chunks [OPTIONS]
 * `--size <int>`: Tile side in px: 256, 512 or 1024  [default: 1024]
 * `--margin <int>`: Px of neighbour context on every side, a multiple of 32  [default: 128]
 * `--plan`: Print the plan (order, sea chunks, done chunks) and stop
-* `--controls-only`: Stop each chunk after its controls (no GPU, no ATLAS_ALLOW_BAKE)
-* `--models-dir <path>`: Default $ATLAS_MODELS_DIR
+* `--controls-only`: Stop each chunk after its controls (no GPU, no ARGUS_ATLAS_ALLOW_BAKE)
+* `--models-dir <path>`: Default $ARGUS_ATLAS_MODELS_DIR
 * `--comfyui-url <str>`: Default $COMFYUI_BASE_URL
 * `--z-factor <str>`: Height scale for hillshade and slope: &#x27;auto&#x27; corrects Web Mercator&#x27;s 1/cos(latitude) stretch at the canvas centre; a number is used as is (&#x27;off&#x27; = 1, the uncorrected relief before 0.3.0); default: the recipe&#x27;s (auto)
 * `--vertical-exaggeration, --ve <float range>`: Vertical exaggeration on top of --z-factor: final z = z factor x this; default: the recipe&#x27;s (1)  [x&gt;=0.0]
@@ -326,7 +326,7 @@ $ argus-atlas serve [OPTIONS]
 **Options**:
 
 * `-p, --port <int>`: [default: 8105]
-* `--host <str>`: [default: 0.0.0.0]
-* `--cors`: Enable CORS for $ATLAS_CORS_ORIGINS (default http://localhost:3000)
-* `--allow-bake / --no-allow-bake`: Enable POST /bake/stream (default: $ATLAS_ALLOW_BAKE)
+* `--host <str>`: [default: 127.0.0.1]
+* `--cors`: Enable CORS for $ARGUS_ATLAS_CORS_ORIGINS (default http://localhost:3000)
+* `--allow-bake / --no-allow-bake`: Enable POST /bake/stream (default: $ARGUS_ATLAS_ALLOW_BAKE)
 * `--help`: Show this message and exit.

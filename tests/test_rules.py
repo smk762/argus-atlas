@@ -8,7 +8,6 @@ CI instead of relying on someone to remember the prose.
 from __future__ import annotations
 
 import ast
-import json
 import os
 import re
 import tomllib
@@ -399,8 +398,12 @@ def test_the_root_check_reads_only_the_final_stage() -> None:
 
 def test_compose_turns_each_opt_in_flag_on_only_by_its_own_variable() -> None:
     env = _compose()["services"]["serve"]["environment"]
-    for flag in ("ATLAS_ALLOW_BAKE", "ATLAS_ALLOW_OSM", "ATLAS_ALLOW_DELETE"):
-        assert env[flag] == f"${{{flag}:-}}", (flag, env[flag])  # no fallback to DEVMODE or any other variable
+    for flag in ("ALLOW_BAKE", "ALLOW_OSM", "ALLOW_DELETE"):
+        # Its own variable, or the name it had before: never DEVMODE or any other variable.
+        assert env[f"ARGUS_ATLAS_{flag}"] == f"${{ARGUS_ATLAS_{flag}:-${{ATLAS_{flag}:-}}}}", (
+            flag,
+            env[f"ARGUS_ATLAS_{flag}"],
+        )  # no fallback to DEVMODE or any other variable
 
 
 # --- Release candidates never move :latest -----------------------------------------------------------------------
@@ -418,9 +421,10 @@ def test_only_a_final_release_moves_latest() -> None:
 # --- The suite can find the service: discovery labels, and a suite file that is optional --------------------------
 
 
-def test_serve_carries_the_discovery_labels_and_the_suite_file_mount_is_optional() -> None:
+def test_serve_carries_the_discovery_labels_and_the_suite_directory_is_mounted() -> None:
     from argus_cortex import service as cortex_service
     from argus_cortex.peers import PEER_NAME_PATTERN
+    from argus_cortex.settings import SUITE_GID
 
     from argus_atlas.config import DEFAULT_PORT
 
@@ -434,10 +438,13 @@ def test_serve_carries_the_discovery_labels_and_the_suite_file_mount_is_optional
     }
     assert re.fullmatch(PEER_NAME_PATTERN, labels[cortex_service.PEER_LABEL])
     assert "labels" not in services["atlas"] and "labels" not in services["test"]  # one-shots are not services
-    # compose.yaml starts on a host with no suite file; the mount is compose.suite.yaml's, read-only.
-    assert "suite.env" not in json.dumps(services)
+    # The directory, not the file, and gid 8120 so the mode-640 suite file is readable.
+    for name in ("atlas", "serve"):
+        volumes = [str(v) for v in services[name]["volumes"]]
+        assert "/etc/argus:/etc/argus:ro" in volumes
+        assert not any(str(v).endswith("/etc/argus/suite.env") or "/etc/argus/suite.env:" in str(v) for v in volumes)
+        assert [str(g) for g in services[name]["group_add"]] == [str(SUITE_GID)]
     suite = yaml.safe_load((ROOT / "compose.suite.yaml").read_text(encoding="utf-8"))["services"]
     for name in ("atlas", "serve"):
-        [mount] = suite[name]["volumes"]
-        assert mount["target"] == "/etc/argus/suite.env" and mount["read_only"] is True
-        assert mount["bind"] == {"create_host_path": False}
+        assert suite[name]["volumes"] == ["/etc/argus:/etc/argus:ro"]
+        assert "group_add" not in suite[name]

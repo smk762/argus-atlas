@@ -15,11 +15,11 @@ the metadata.
 from __future__ import annotations
 
 import json
-import os
 import struct
-import tempfile
 import zlib
 from pathlib import Path
+
+from argus_cortex.fs import write_atomic
 
 from argus_atlas import __version__
 from argus_atlas.models import AtlasError, BakeParams, JobSidecar, ModelRef
@@ -178,22 +178,7 @@ def embed_png(path: Path, payload: dict) -> None:
             out += _chunk(b"tEXt", TEXT_KEY.encode("latin-1") + b"\x00" + text.encode("latin-1", "replace"))
             placed = True
         out += _chunk(kind, body)
-    _write_atomic(path, bytes(out))
-
-
-def _write_atomic(path: Path, data: bytes) -> None:
-    """Replace *path* with *data* via a synced temp file, so an interrupted write never truncates it."""
-    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp, path.stat().st_mode & 0o7777)  # mkstemp makes it 0600
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    write_atomic(path, bytes(out), preserve_mode=True)
 
 
 def _payload(text: str | None) -> dict | None:

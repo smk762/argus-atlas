@@ -7,8 +7,9 @@
 #   docker compose build                                  # after a pull: run/up never rebuild an existing image
 #
 # Settings every Argus service on the host shares (the GPU broker's URL and token, ARGUS_COMFYUI_URL) can live in
-# the suite file, ~/.config/argus/suite.env (mode 600), instead of .env. Compose has no optional bind mount, so the
-# mount is its own file, compose.suite.yaml: add it only on a host that has the suite file (see that file).
+# the suite file, /etc/argus/suite.env (root, group argus, mode 640; `python -m argus_cortex.settings --container`
+# prints the host steps). Compose mounts the directory /etc/argus read-only and adds gid 8120, so a host without
+# the file still starts (Docker creates the empty directory) and a rotated file reaches a running container.
 #
 # ComfyUI is not managed here: it runs on the GPU host and is reached by URL. argus-studio
 # deploys atlas through its own compose (`--profile atlas`); this file is for operators and dev.
@@ -25,27 +26,29 @@ x-atlas: &atlas
   user: "${UID:-1000}:${GID:-1000}"
   extra_hosts:
     - host.docker.internal:host-gateway
+  group_add:
+    - "8120"  # argus: may read the suite file, whatever user the image runs as
   environment: &atlas-env
     HOME: /tmp
     # Unset or empty means argus_atlas.config's default (comfyui, host.docker.internal:8188, ...). An empty
     # COMFYUI_BASE_URL or ARGUS_GPU_BROKER_* also falls through to the suite file when it is mounted.
-    ATLAS_BACKEND: ${ATLAS_BACKEND:-}
+    ARGUS_ATLAS_BACKEND: ${ARGUS_ATLAS_BACKEND:-${ATLAS_BACKEND:-}}
     COMFYUI_BASE_URL: ${COMFYUI_BASE_URL:-}
-    ATLAS_WORKFLOW: ${ATLAS_WORKFLOW:-}  # a container path, e.g. under /data/models
-    ATLAS_ALLOW_BAKE: ${ATLAS_ALLOW_BAKE:-}
-    ATLAS_ALLOW_OSM: ${ATLAS_ALLOW_OSM:-}
-    ATLAS_ALLOW_DELETE: ${ATLAS_ALLOW_DELETE:-}  # POST /purge; only its own flag turns it on, never DEVMODE
-    ATLAS_CORS_ORIGINS: ${ATLAS_CORS_ORIGINS:-}
-    ATLAS_DEM_SOURCE: ${ATLAS_DEM_SOURCE:-}
-    ATLAS_OVERPASS_URL: ${ATLAS_OVERPASS_URL:-}
-    ATLAS_RECIPES_DIR: /data/recipes
+    ARGUS_ATLAS_WORKFLOW: ${ARGUS_ATLAS_WORKFLOW:-${ATLAS_WORKFLOW:-}}  # a container path, e.g. under /data/models
+    ARGUS_ATLAS_ALLOW_BAKE: ${ARGUS_ATLAS_ALLOW_BAKE:-${ATLAS_ALLOW_BAKE:-}}
+    ARGUS_ATLAS_ALLOW_OSM: ${ARGUS_ATLAS_ALLOW_OSM:-${ATLAS_ALLOW_OSM:-}}
+    ARGUS_ATLAS_ALLOW_DELETE: ${ARGUS_ATLAS_ALLOW_DELETE:-${ATLAS_ALLOW_DELETE:-}}  # POST /purge; only its own flag turns it on, never DEVMODE
+    ARGUS_ATLAS_CORS_ORIGINS: ${ARGUS_ATLAS_CORS_ORIGINS:-${ATLAS_CORS_ORIGINS:-}}
+    ARGUS_ATLAS_DEM_SOURCE: ${ARGUS_ATLAS_DEM_SOURCE:-${ATLAS_DEM_SOURCE:-}}
+    ARGUS_ATLAS_OVERPASS_URL: ${ARGUS_ATLAS_OVERPASS_URL:-${ATLAS_OVERPASS_URL:-}}
+    ARGUS_ATLAS_RECIPES_DIR: /data/recipes
     # GPU leases (argus-iris broker): the URL alone switches them on (unset is no gating); the tenant manifest is
     # the image's /app/gpu-tenant.yaml, which argus-cortex finds by itself.
     ARGUS_GPU_BROKER_URL: ${ARGUS_GPU_BROKER_URL:-}
     ARGUS_GPU_BROKER_TOKEN: ${ARGUS_GPU_BROKER_TOKEN:-}
     ARGUS_GPU_BROKER_FALLBACK: ${ARGUS_GPU_BROKER_FALLBACK:-}
     ARGUS_GPU_LEASE_TIMEOUT_S: ${ARGUS_GPU_LEASE_TIMEOUT_S:-}  # how long a lease may wait in iris's queue
-    ATLAS_GPU_PRIORITY: ${ATLAS_GPU_PRIORITY:-}  # batch unless set; background for a long re-bake
+    ARGUS_ATLAS_GPU_PRIORITY: ${ARGUS_ATLAS_GPU_PRIORITY:-${ATLAS_GPU_PRIORITY:-}}  # batch unless set; background for a long re-bake
   # Long syntax with create_host_path: false, so a mistyped *_HOST path fails the run instead of
   # docker creating an empty root-owned directory that the container (your uid) cannot write.
   volumes:
@@ -61,6 +64,8 @@ x-atlas: &atlas
       read_only: true
       bind: {create_host_path: false}
     - {type: bind, source: "${ATLAS_JOBS_HOST:-./data/jobs}", target: /data/out/atlas, bind: {create_host_path: false}}
+    # The directory, not the file: an edited suite.env still reaches the container. Keep only suite files there.
+    - /etc/argus:/etc/argus:ro
 
 services:
   atlas:  # nosemgrep: service-peer-label  one-shot CLI (`compose run --rm atlas`, profile cli), serves nothing
@@ -71,7 +76,7 @@ services:
 
   serve:
     <<: *atlas
-    command: [argus-atlas, serve, --port, "8105", --cors]
+    command: [argus-atlas, serve, --host, "0.0.0.0", "--port", "8105", --cors]
     environment:
       <<: *atlas-env
       # The peer label below, reported back in GET /health: a process cannot read its own labels.

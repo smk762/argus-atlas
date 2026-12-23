@@ -212,7 +212,7 @@ def run_bake(
                     lap("blend")
                 emit("georeference", f"cropping the {sidecar.chunk.margin} px margin off chunk {sidecar.chunk.tile}")
                 image, command = crop_chunk(job_dir, sidecar)
-            except Exception as exc:
+            except BaseException as exc:  # Ctrl-C too
                 # The canvas passed its gate but the tile did not: say so in job.json, not only in the stream.
                 lap("crop")
                 sidecar.timings = timings
@@ -228,7 +228,7 @@ def run_bake(
         emit("done", f"{tif.name} aligned to the canvas; run tiles to cut the archive")
         logger.info("bake.done", job_id=job_id)
         return sidecar
-    except Exception as exc:
+    except BaseException as exc:  # Ctrl-C too: stamp has removed fantasy.tif by then
         if painted and not recorded:
             _invalidate(job_dir, sidecar, timings)
         if not painted:

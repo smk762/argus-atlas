@@ -185,6 +185,22 @@ def test_unexpected_failure_after_paint_invalidates_record(
     assert after.bake is None and after.tiles is None
 
 
+def test_an_interrupted_stamp_leaves_no_record_of_the_old_bake(
+    job: tuple[Path, JobSidecar], models_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job_dir, _ = job
+    run_bake(job_dir, PARAMS, FakeBackend(), models_root=models_dir)
+
+    def ctrl_c(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("argus_atlas.georef.gdal_ops.run", ctrl_c)
+    with pytest.raises(KeyboardInterrupt):
+        run_bake(job_dir, PARAMS.model_copy(update={"seed": 8}), FakeBackend(), models_root=models_dir)
+    assert not (job_dir / "fantasy.tif").exists()
+    assert load_sidecar(job_dir).bake is None
+
+
 def test_copy_job_refuses_an_existing_job_or_itself(
     job: tuple[Path, JobSidecar], models_dir: Path, tmp_path: Path
 ) -> None:

@@ -641,3 +641,27 @@ def test_a_gdal_failure_in_the_blend_or_the_crop_leaves_no_part(
     with pytest.raises(gdal_ops.GdalError, match="No space left"):
         _chunk(dem, tmp_path, B, models_dir)
     assert not list(tmp_path.glob(f"*/{name}*"))
+
+
+@requires_gdal
+@pytest.mark.parametrize("failure", [OSError("disk gone"), KeyboardInterrupt()])
+def test_a_rerun_that_fails_to_stamp_keeps_the_crop_without_the_geotiff(
+    dem: Path, tmp_path: Path, models_dir: Path, monkeypatch: pytest.MonkeyPatch, failure: BaseException
+) -> None:
+    from argus_atlas import gdal_ops
+
+    a = _chunk(dem, tmp_path, A, models_dir)
+    real = gdal_ops.stamp_argv
+
+    def broken(png: Path, tif: Path, *args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        if tif.name == ".fantasy.tif.part":
+            raise failure
+        return real(png, tif, *args, **kwargs)
+
+    monkeypatch.setattr(gdal_ops, "stamp_argv", broken)
+    with pytest.raises(type(failure)):
+        _chunk(dem, tmp_path, A, models_dir)  # the same request paints the same PNG
+    kept = load_sidecar(tmp_path / a.job_id)
+    assert a.bake is not None and kept.bake is not None and a.chunk is not None and kept.chunk is not None
+    assert kept.bake.image == a.bake.image and kept.chunk.image == a.chunk.image and kept.status == "tiled"
+    assert not (tmp_path / a.job_id / "fantasy.tif").exists() and kept.bake.geotiff is None

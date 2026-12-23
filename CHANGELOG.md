@@ -14,6 +14,10 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
   previous bake's `fantasy.tif`, behind.
 - `examples/flow.html` shows file names, job ids and presets as text, never as markup, and reads a last progress frame
   that comes without its newline. The example guides name the page's origin instead of opening CORS to `*`.
+- Ctrl-C during a bake no longer leaves `job.json` naming the `fantasy.tif` it removed, and a chunk re-run whose stamp
+  fails keeps its published crop without naming that file (#148).
+- `examples/viewer.html` suggests a usable CORS origin when it is opened from disk, and a server command that shares
+  only `examples/`, on loopback (#148).
 
 ## [0.7.0] - 2026-12-21
 

@@ -88,7 +88,12 @@ def run_chunk(
             png = out_dir / previous.bake.image.path if previous.bake is not None else None
             if png is not None and (not png.is_file() or sha256_file(png) != previous.bake.image.sha256):
                 return  # the canvas was repainted before the failure: the old record no longer describes it
-            save_sidecar(out_dir, previous)
+            kept = previous
+            bake = previous.bake
+            if bake is not None and bake.geotiff is not None and not (out_dir / bake.geotiff.path).is_file():
+                # The same canvas was painted again and its stamp failed, which removes fantasy.tif.
+                kept = previous.model_copy(update={"bake": bake.model_copy(update={"geotiff": None})})
+            save_sidecar(out_dir, kept)
             logger.info("chunks.kept_previous", job_id=job_id)
         except (OSError, AtlasError):
             pass
@@ -122,7 +127,7 @@ def run_chunk(
         save_sidecar(out_dir, sidecar)
         sidecar = build_seams(out_dir, sidecar, neighbours)
         emit("controls", f"seams: {len(neighbours)} neighbour(s) of {recipe.recipe.name} pasted into the margin")
-    except Exception as exc:  # any failure, not only ours: the earlier crop stays published
+    except BaseException as exc:  # any failure, not only ours, and Ctrl-C: the earlier crop stays published
         keep_previous()
         emit("error", str(exc) if isinstance(exc, AtlasError) else f"{type(exc).__name__}: {exc}")
         raise
@@ -132,7 +137,7 @@ def run_chunk(
     params = recipe_params(recipe.recipe, seed=recipe_seed(recipe.recipe, z, x, y))
     try:
         sidecar = run_bake(out_dir, params, backend, models_root=models_root, progress=progress)
-    except Exception:
+    except BaseException:
         keep_previous()  # run_bake has emitted the error frame
         raise
     try:

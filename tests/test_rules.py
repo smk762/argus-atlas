@@ -308,6 +308,23 @@ def test_no_guide_opens_cors_to_every_origin() -> None:
     assert not [path.name for path in guides if open_cors.search(path.read_text(encoding="utf-8"))]
 
 
+def test_every_http_server_in_a_guide_is_loopback_and_examples_only() -> None:
+    """Run from the repo root without these, it hands the whole checkout, `.env` included, to the network."""
+    guides = [
+        ROOT / "README.md",
+        *ROOT.glob("docs/**/*.md"),
+        *ROOT.glob("examples/*.md"),
+        *ROOT.glob("examples/*.html"),
+    ]
+    commands = [
+        (path.name, match)
+        for path in guides
+        for match in re.findall(r"-m http\.server[^`#\n]*", path.read_text(encoding="utf-8"))
+    ]
+    assert commands
+    assert not [c for c in commands if "--bind 127.0.0.1" not in c[1] or "--directory examples" not in c[1]]
+
+
 def test_the_browser_guides_say_the_write_flags_have_no_login() -> None:
     for name in ("docs/your-first-bake.md", "examples/README.md"):
         text = (ROOT / name).read_text(encoding="utf-8")

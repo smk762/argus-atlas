@@ -62,6 +62,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           repository-url: https://test.pypi.org/legacy/
+          skip-existing: true # see publish-pypi
 
   publish-pypi:
     runs-on: ubuntu-latest
@@ -84,6 +85,9 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           attestations: true
+          # A re-run of the whole workflow finds its files already uploaded. That must not fail the job, or
+          # github-release (which refreshes an existing release) would be skipped.
+          skip-existing: true
 
   publish-image:
     runs-on: ubuntu-latest

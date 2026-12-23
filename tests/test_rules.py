@@ -418,6 +418,29 @@ def test_only_a_final_release_moves_latest() -> None:
     assert tags and set(tags) == {"pep440"}  # pep440 + latest=auto: alphas and rcs get their version tag only
 
 
+def _workflow(name: str) -> dict:
+    return yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
+
+
+def test_a_push_to_main_is_never_cancelled_by_the_next_one() -> None:
+    # main-not-ahead looks at one push: cancelled (or dropped while queued), that push is never checked.
+    concurrency = _workflow("ci.yml")["concurrency"]
+    assert concurrency["group"] == "ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}"
+
+
+def test_a_release_rerun_gets_past_the_files_it_already_uploaded() -> None:
+    # PyPI refuses a second upload of a file name; github-release needs publish-pypi, so a failure there skips it.
+    jobs = _workflow("release.yml")["jobs"]
+    for job in ("publish-testpypi", "publish-pypi"):
+        (upload,) = [s for s in jobs[job]["steps"] if s.get("uses", "").startswith("pypa/gh-action-pypi-publish@")]
+        assert upload["with"].get("skip-existing") is True, job
+
+
+def test_the_fork_pr_gap_in_the_name_check_is_written_down() -> None:
+    text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "before merging a fork PR, run" in text and "pytest tests/test_rules.py -k opsec" in text
+
+
 # --- The suite can find the service: discovery labels, and a suite file that is optional --------------------------
 
 

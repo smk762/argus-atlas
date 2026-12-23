@@ -12,8 +12,10 @@ on:
   pull_request:
     branches: [main, dev]
 
+# A push to main gets a group of its own, so a later push never cancels (or drops from the queue) its
+# main-not-ahead check. Everywhere else a newer push replaces the older run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 permissions:

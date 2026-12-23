@@ -36,7 +36,9 @@ gets a check and a row there, not more prose here.
 - **Opsec deny terms are never committed.** The machine names the docs gate refuses come only from `OPSEC_DENYLIST`
   (the repository secret in CI, the environment or the gitignored `.opsec-denylist` file locally). Never write them
   into the gate, a test, a fixture, a comment or a commit message; tests use fake terms. Fork PRs get no secrets, so
-  there the name check is skipped (one notice) while the rest of the gate runs.
+  there the name check is skipped (one notice) while the rest of the gate runs. The first run that checks a fork PR's
+  names is then the push to `dev`, after Studio and Realms can already import it. So **before merging a fork PR, run
+  the gate on its head with the denylist set** (`pytest tests/test_rules.py -k opsec`).
 - `docs/` is imported by Studio and Realms at `dev` HEAD: `docs/your-first-bake.md` uses `.env` placeholders
   (`<GPU_HOST>`, `$ATLAS_*_HOST`), never real hosts. The v0 product spec isn't committed; **What this is** and the
   README summarise it.

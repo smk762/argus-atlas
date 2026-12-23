@@ -4,6 +4,13 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- The budget kill switch (`deploy/gcp/budget-guard`) acts only on its own budget's alerts, keeps the ops project linked
+  while another project's unlink has failed (so the retry can run), and takes a credit with cents. **A hand-sent test
+  alert now needs `--attribute "$(terraform output -raw alert_attributes)"`** (see `docs/cloud-bake.md`).
+- `make bake` (`deploy/gcp/bake`) stages the script in your home on the VM instead of `/tmp`.
+
 ## [0.7.0] - 2026-12-21
 
 ### Changed

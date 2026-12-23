@@ -65,3 +65,9 @@ def test_image_pins_certifi_by_hash() -> None:
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert "certifi>=" not in dockerfile
     assert "certifi-2026.10.23-py3-none-any.whl#sha256=" in dockerfile
+
+
+def test_cloud_bake_says_what_a_zone_move_loses() -> None:
+    guide = (ROOT / "docs" / "cloud-bake.md").read_text(encoding="utf-8")
+    (row,) = [line for line in guide.splitlines() if "A zone move recreates the data disk" in line]
+    assert "only what was pushed" in row and "atlas-push" in row and "everything on it comes back" not in row

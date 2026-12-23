@@ -14,7 +14,15 @@ from googleapiclient import discovery
 
 @functions_framework.cloud_event
 def stop_billing(cloud_event):
-    msg = json.loads(base64.b64decode(cloud_event.data["message"]["data"]))
+    message = cloud_event.data["message"]
+    msg = json.loads(base64.b64decode(message["data"]))
+    # costAmount is the spend of the budget that sent the message, so another budget's says nothing about this credit.
+    attributes = message.get("attributes") or {}
+    for key, variable in (("budgetId", "BUDGET_ID"), ("billingAccountId", "BILLING_ACCOUNT_ID")):
+        want = os.environ.get(variable, "").strip()
+        if want and attributes.get(key) != want:
+            print(f"ignored: {key} is {attributes.get(key)!r}, this switch guards {want!r}")
+            return
     cost = float(msg.get("costAmount", 0))
     kill_at = float(os.environ["KILL_AT"])
     dry_run = os.environ.get("DRY_RUN", "true").lower() == "true"
@@ -32,6 +40,10 @@ def stop_billing(cloud_event):
     billing = discovery.build("cloudbilling", "v1", cache_discovery=False)
     failed: list[str] = []
     for project in projects:
+        if project == ops and failed:
+            # Without billing here the retry that should fix the others could not run.
+            print(f"{project}: billing kept until the other projects are unlinked")
+            continue
         name = f"projects/{project}"
         try:
             if not billing.projects().getBillingInfo(name=name).execute().get("billingEnabled"):

@@ -84,7 +84,9 @@ resource "google_billing_budget" "credit" {
   amount {
     specified_amount {
       currency_code = var.currency
-      units         = tostring(var.credit_amount)
+      # Whole units and the fraction in nanos: the API refuses a decimal in units.
+      units = tostring(floor(var.credit_amount))
+      nanos = floor((var.credit_amount - floor(var.credit_amount)) * 1000000000 + 0.5)
     }
   }
 
@@ -192,6 +194,9 @@ resource "google_cloudfunctions2_function" "kill" {
       OPS_PROJECT      = var.ops_project_id
       KILL_AT          = tostring(var.kill_at)
       DRY_RUN          = tostring(var.dry_run)
+      # Only this budget's messages count: the topic may carry another budget's.
+      BUDGET_ID          = basename(google_billing_budget.credit.name)
+      BILLING_ACCOUNT_ID = basename(var.billing_account_id)
     }
   }
 

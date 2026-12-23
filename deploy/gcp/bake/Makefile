@@ -24,10 +24,11 @@ log:
 atlas:
 	$(SSH) --command 'sudo -iu atlas atlas $(ARGS)'
 
+# Staged in your own home on the VM, not in /tmp, where another user could swap it before the install.
 bake:
 	@test -n "$(SCRIPT)" || { echo 'usage: make bake SCRIPT=path/to/bake.sh'; exit 1; }
-	gcloud compute scp $(SCRIPT) $(VM):/tmp/bake.sh --zone $(ZONE) --tunnel-through-iap
-	$(SSH) --command 'sudo install -o atlas -m 755 /tmp/bake.sh /home/atlas/bake.sh && sudo -iu atlas tmux new -d -s bake "bash ~/bake.sh 2>&1 | tee -a ~/bake.log"'
+	gcloud compute scp $(SCRIPT) $(VM):atlas-bake.sh --zone $(ZONE) --tunnel-through-iap
+	$(SSH) --command 'sudo install -o atlas -m 755 "$$HOME/atlas-bake.sh" /home/atlas/bake.sh && sudo -iu atlas tmux new -d -s bake "bash ~/bake.sh 2>&1 | tee -a ~/bake.log"'
 tail:
 	$(SSH) --command 'sudo tail -f /home/atlas/bake.log'
 

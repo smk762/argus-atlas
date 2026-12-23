@@ -1,10 +1,11 @@
-"""The budget kill switch: project ids are trimmed, and one failure does not skip the rest."""
+"""The budget kill switch: whose alerts it obeys, what it unlinks and in which order, and the module around it."""
 
 from __future__ import annotations
 
 import base64
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -51,9 +52,11 @@ class _Billing:
 
 
 class _Event:
-    def __init__(self, cost: float) -> None:
+    def __init__(self, cost: float, attributes: dict[str, str] | None = None) -> None:
         payload = {"costAmount": cost, "budgetAmount": 300, "currencyCode": "USD"}
         self.data = {"message": {"data": base64.b64encode(json.dumps(payload).encode()).decode()}}
+        if attributes is not None:
+            self.data["message"]["attributes"] = attributes  # type: ignore[assignment]
 
 
 def _load(build):  # noqa: ANN001, ANN202
@@ -104,3 +107,66 @@ def test_the_ops_project_is_unlinked_last(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("OPS_PROJECT", "ops")
     guard.stop_billing(_Event(25))
     assert projects.updates == ["projects/bake", "projects/ops"]
+
+
+def test_the_ops_project_keeps_billing_while_another_unlink_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unlinking ops stops this function, so the retry that fixes the failed project needs it linked."""
+    projects = _Projects()
+    projects.fail_get.add("projects/bake")
+    guard = _load(lambda *_a, **_k: _Billing(projects))
+    monkeypatch.setenv("KILL_AT", "10")
+    monkeypatch.setenv("DRY_RUN", "false")
+    monkeypatch.setenv("GUARDED_PROJECTS", "ops,bake,other")
+    monkeypatch.setenv("OPS_PROJECT", "ops")
+    with pytest.raises(RuntimeError, match="billing unlink failed for: bake"):
+        guard.stop_billing(_Event(25))
+    assert projects.updates == ["projects/other"]
+    projects.fail_get.clear()  # the retry
+    guard.stop_billing(_Event(25))
+    assert projects.updates[-1] == "projects/ops" and "projects/bake" in projects.updates
+
+
+OURS = {"budgetId": "b-1", "billingAccountId": "AAAAAA-BBBBBB-CCCCCC", "schemaVersion": "1.0"}
+
+
+@pytest.mark.parametrize(
+    ("attributes", "acts"),
+    [
+        (OURS, True),
+        ({**OURS, "budgetId": "b-2"}, False),
+        ({**OURS, "billingAccountId": "DDDDDD-EEEEEE-FFFFFF"}, False),
+        (None, False),
+    ],
+)
+def test_only_the_guarded_budget_pulls_the_switch(
+    monkeypatch: pytest.MonkeyPatch, attributes: dict[str, str] | None, acts: bool
+) -> None:
+    projects = _Projects()
+    guard = _load(lambda *_a, **_k: _Billing(projects))
+    monkeypatch.setenv("KILL_AT", "10")
+    monkeypatch.setenv("DRY_RUN", "false")
+    monkeypatch.setenv("GUARDED_PROJECTS", "bake")
+    monkeypatch.setenv("BUDGET_ID", OURS["budgetId"])
+    monkeypatch.setenv("BILLING_ACCOUNT_ID", OURS["billingAccountId"])
+    guard.stop_billing(_Event(25, attributes))
+    assert projects.updates == (["projects/bake"] if acts else [])
+
+
+def test_terraform_tells_the_switch_which_budget_it_guards() -> None:
+    main = (_ROOT / "deploy" / "gcp" / "budget-guard" / "main.tf").read_text(encoding="utf-8")
+    assert re.search(r"BUDGET_ID\s*=\s*basename\(google_billing_budget\.credit\.name\)", main)
+    assert re.search(r"BILLING_ACCOUNT_ID\s*=\s*basename\(var\.billing_account_id\)", main)
+
+
+def test_a_fractional_credit_reaches_the_budget_as_units_and_nanos() -> None:
+    main = (_ROOT / "deploy" / "gcp" / "budget-guard" / "main.tf").read_text(encoding="utf-8")
+    amount = main.split("specified_amount {", 1)[1].split("}", 1)[0]
+    assert re.search(r"units\s*=\s*tostring\(floor\(var\.credit_amount\)\)", amount), amount
+    assert re.search(r"nanos\s*=.*var\.credit_amount - floor\(var\.credit_amount\)", amount), amount
+
+
+def test_the_bake_script_is_never_staged_in_a_shared_directory() -> None:
+    makefile = (_ROOT / "deploy" / "gcp" / "bake" / "Makefile").read_text(encoding="utf-8")
+    recipe = [line for line in makefile.splitlines() if line.startswith("\t") and "bake.sh" in line]
+    assert any("compute scp" in line for line in recipe) and any("sudo install" in line for line in recipe)
+    assert not [line for line in recipe if "/tmp" in line]

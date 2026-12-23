@@ -287,6 +287,34 @@ def test_every_file_naming_field_is_held_to_its_root(tmp_path: Path) -> None:
 # --- No route builds labels; place names never reach the model ---------------------------------------------------
 
 
+def test_the_readme_names_every_route_as_the_app_does() -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    table = set(re.findall(r"^\| `(GET|POST) (/[^`?\s]*)", readme, re.MULTILINE))
+    app = create_app()
+    routes = {(method.upper(), path) for path, operations in app.openapi()["paths"].items() for method in operations}
+    routes.add(("GET", "/health"))  # from argus-cortex, left out of the schema
+    assert table and table <= routes, sorted(table - routes)
+
+
+def test_no_guide_opens_cors_to_every_origin() -> None:
+    """A copied `*` lets any site the reader visits list and read the server's jobs (writes stay refused)."""
+    guides = [
+        ROOT / "README.md",
+        *ROOT.glob("docs/**/*.md"),
+        *ROOT.glob("examples/*.md"),
+        *ROOT.glob("examples/*.html"),
+    ]
+    open_cors = re.compile(r"CORS_ORIGINS=['\"]?\*")
+    assert not [path.name for path in guides if open_cors.search(path.read_text(encoding="utf-8"))]
+
+
+def test_the_browser_guides_say_the_write_flags_have_no_login() -> None:
+    for name in ("docs/your-first-bake.md", "examples/README.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert "ARGUS_ATLAS_ALLOW_BAKE=1" in text and re.search(r"no (?:login|authentication)", text), name
+        assert "127.0.0.1" in text and "http://<host>:8105" not in text, name
+
+
 def test_no_route_builds_labels() -> None:
     labelled = [
         (method, route.path)

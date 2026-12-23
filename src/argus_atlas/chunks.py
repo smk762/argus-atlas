@@ -69,7 +69,7 @@ from argus_atlas.addressing import (
     validate_chunk as validate_chunk,
 )
 from argus_atlas.controls import CONTROL_FILES
-from argus_atlas.georef import FANTASY_TIF, AlignmentError, verify_alignment
+from argus_atlas.georef import FANTASY_TIF, verify_alignment
 from argus_atlas.hashing import sha256_file
 from argus_atlas.jobs import is_safe_id, load_sidecar, save_sidecar
 from argus_atlas.mercator import intersects, tile_bounds
@@ -452,10 +452,10 @@ def blend_chunk(
         dst = job_dir / BLEND_TIF
         part = dst.with_name(f".{dst.name}.part")
         part.unlink(missing_ok=True)
-        commands.append(run(gdal_ops.to_tif_argv(stack, part, description=description)))
         try:
+            commands.append(run(gdal_ops.to_tif_argv(stack, part, description=description)))
             verify_alignment(part, sidecar.grid)
-        except AlignmentError:
+        except BaseException:  # a GDAL failure too, not only a failed gate
             part.unlink(missing_ok=True)
             raise
         dst.unlink(missing_ok=True)
@@ -515,10 +515,10 @@ def crop_chunk(job_dir: Path, sidecar: JobSidecar) -> tuple[FileRef, GdalCommand
     part = dst.with_name(f".{dst.name}.part")
     part.unlink(missing_ok=True)
     gdal_ops.strip_aux(part)  # a stale PAM sidecar would override the crop's own georeferencing
-    command = gdal_ops.run(gdal_ops.crop_argv(src, part, chunk.margin, chunk.margin, chunk.size, chunk.size))
     try:
+        command = gdal_ops.run(gdal_ops.crop_argv(src, part, chunk.margin, chunk.margin, chunk.size, chunk.size))
         verify_alignment(part, chunk.inner)
-    except AlignmentError:
+    except BaseException:  # a GDAL failure too, not only a failed gate
         part.unlink(missing_ok=True)
         gdal_ops.strip_aux(part)
         raise

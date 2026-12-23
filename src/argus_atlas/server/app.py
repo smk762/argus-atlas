@@ -8,11 +8,11 @@ Routes:
     POST /bake/stream                  NDJSON progress for one existing job; 403 unless ARGUS_ATLAS_ALLOW_BAKE=1
     POST /tiles                        {job_id} -> TilesRecord (after the alignment gate has passed)
     GET  /jobs                         {jobs: [JobDigest]}
-    GET  /jobs/{id}                    {sidecar, status}
-    GET  /jobs/{id}/preview/{kind}     PNG; kind is hillshade, slope, land or fantasy (ids only, no paths)
-    GET  /jobs/{id}/archive            the PMTiles bytes
-    GET  /jobs/{id}/labels             the place-name GeoJSON `argus-atlas labels --job` wrote (built by the CLI only)
-    POST /purge/{id}                   {"confirm": "purge"} -> delete one job dir; 403 unless ARGUS_ATLAS_ALLOW_DELETE=1
+    GET  /jobs/{job_id}                    {sidecar, status}
+    GET  /jobs/{job_id}/preview/{kind}     PNG; kind is hillshade, slope, land or fantasy (ids only, no paths)
+    GET  /jobs/{job_id}/archive            the PMTiles bytes
+    GET  /jobs/{job_id}/labels             the place-name GeoJSON `argus-atlas labels --job` wrote (built by the CLI only)
+    POST /purge/{job_id}                   {"confirm": "purge"} -> delete one job dir; 403 unless ARGUS_ATLAS_ALLOW_DELETE=1
     POST /purge                        {"confirm": "purge"} -> delete every job dir that is not busy; same flag
 
 Paths in request bodies (the DEM, a land polygon) are resolved under

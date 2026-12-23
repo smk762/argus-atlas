@@ -10,6 +10,10 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
   while another project's unlink has failed (so the retry can run), and takes a credit with cents. **A hand-sent test
   alert now needs `--attribute "$(terraform output -raw alert_attributes)"`** (see `docs/cloud-bake.md`).
 - `make bake` (`deploy/gcp/bake`) stages the script in your home on the VM instead of `/tmp`.
+- A GDAL failure (not only a failed gate) while stamping, blending or cropping no longer leaves a `.part` file, or the
+  previous bake's `fantasy.tif`, behind.
+- `examples/flow.html` shows file names, job ids and presets as text, never as markup, and reads a last progress frame
+  that comes without its newline. The example guides name the page's origin instead of opening CORS to `*`.
 
 ## [0.7.0] - 2026-12-21
 

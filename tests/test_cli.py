@@ -59,8 +59,20 @@ def test_controls_inspect_and_tiles_round_trip(
     sidecar = JobSidecar.model_validate_json((job_dir / "job.json").read_text())
     assert sidecar.tiles is not None and sidecar.tiles.max_zoom == sidecar.native_zoom
 
+
+@requires_gdal
+def test_tiles_above_native_zoom_are_refused(job: tuple[Path, JobSidecar], models_dir: Path) -> None:
+    from argus_atlas.bake import run_bake
+    from argus_atlas.models import BakeParams
+    from tests.fakebackend import FakeBackend
+
+    job_dir, sidecar = job
+    run_bake(
+        job_dir, BakeParams(checkpoint="sd_xl_base_1.0.safetensors", seed=1), FakeBackend(), models_root=models_dir
+    )
     too_fine = runner.invoke(app, ["tiles", str(job_dir), "--max-zoom", str(sidecar.native_zoom + 1)])
     assert too_fine.exit_code == 1 and "native zoom" in too_fine.output
+    assert not list(job_dir.glob("*.pmtiles"))
 
 
 def test_controls_bad_bbox_is_input_error(tmp_path: Path) -> None:

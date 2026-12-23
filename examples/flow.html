@@ -11,7 +11,7 @@
   Every step is one API call the CLI also makes; nothing is computed in the page.
 
   Start the server with the inputs it may name and the flags you want on:
-    ATLAS_ALLOW_BAKE=1 ATLAS_ALLOW_OSM=1 ATLAS_CORS_ORIGINS='http://localhost:8106' ATLAS_DEM_DIR=... ATLAS_WORKFLOW=... argus-atlas serve --cors
+    ARGUS_ATLAS_ALLOW_BAKE=1 ARGUS_ATLAS_ALLOW_OSM=1 ARGUS_ATLAS_CORS_ORIGINS='http://localhost:8106' ARGUS_ATLAS_DEM_DIR=... ARGUS_ATLAS_WORKFLOW=... argus-atlas serve --cors
   Static page, no build step; libraries pinned from public CDNs, everything else inline.
 -->
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css"
@@ -157,6 +157,8 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
+  // File names, job ids and presets come from the server: text, never markup, in anything given to innerHTML.
+  const esc = (value) => String(value).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const setState = (id, text, cls) => { const el = $(id); el.textContent = text || ""; el.className = "state " + (cls || ""); };
   const logLine = (text, cls) => { const d = document.createElement("div"); d.textContent = text; if (cls) d.className = cls; $("log").appendChild(d); $("log").scrollTop = 1e9; };
   const serverBase = () => $("server").value.trim().replace(/\/+$/, "");
@@ -252,7 +254,7 @@
     box.innerHTML = inputs.vectors.map((v) => {
       const name = v.split("/").pop().replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
       const on = selectedVectors.get(name) === v;
-      return `<label title="${v}"><input type="checkbox" data-vector="${v}" data-name="${name}" ${on ? "checked" : ""}> ${name} <span class="hint">(${v.split("/").slice(0, -1).join("/") || "."})</span></label>`;
+      return `<label title="${esc(v)}"><input type="checkbox" data-vector="${esc(v)}" data-name="${esc(name)}" ${on ? "checked" : ""}> ${esc(name)} <span class="hint">(${esc(v.split("/").slice(0, -1).join("/") || ".")})</span></label>`;
     }).join("");
     box.querySelectorAll("input").forEach((cb) => cb.addEventListener("change", () => {
       if (cb.checked) selectedVectors.set(cb.dataset.name, cb.dataset.vector); else selectedVectors.delete(cb.dataset.name);
@@ -266,19 +268,19 @@
       presets = (await api("GET", "/presets")).presets;
       const keep = $("preset").value;
       const shown = locked ? presets.filter((p) => p.recommended) : [...presets].sort((a, b) => Number(b.recommended) - Number(a.recommended));
-      $("preset").innerHTML = (locked ? "" : '<option value="">— custom (free text below) —</option>') + shown.map((p) => `<option value="${p.name}">${p.recommended ? "" : "· "}${p.title} (${p.name})</option>`).join("");
+      $("preset").innerHTML = (locked ? "" : '<option value="">— custom (free text below) —</option>') + shown.map((p) => `<option value="${esc(p.name)}">${p.recommended ? "" : "· "}${esc(p.title)} (${esc(p.name)})</option>`).join("");
       $("preset").value = keep && presets.some((p) => p.name === keep) ? keep : (locked ? presets[0].name : "");
       applyPreset();
       const jobs = (await api("GET", "/jobs")).jobs;
       const flag = (on, label) => `<span class="flag ${on ? "on" : "off"}">${label} ${on ? "on" : "off"}</span>`;
-      $("caps").innerHTML = `argus-atlas ${caps.version}, GDAL ${caps.gdal || "missing"} ${flag(!caps.read_only, "bake")}${flag(caps.osm_allowed, "osm")} · DEM dir ${inputs.root}`;
-      $("dem").innerHTML = inputs.dems.length ? inputs.dems.map((d) => `<option value="${d}">${d}</option>`).join("") : '<option value="">— no DEM under the DEM dir —</option>';
+      $("caps").innerHTML = `argus-atlas ${esc(caps.version)}, GDAL ${esc(caps.gdal || "missing")} ${flag(!caps.read_only, "bake")}${flag(caps.osm_allowed, "osm")} · DEM dir ${esc(inputs.root)}`;
+      $("dem").innerHTML = inputs.dems.length ? inputs.dems.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join("") : '<option value="">— no DEM under the DEM dir —</option>';
       $("dem").disabled = !inputs.dems.length;
       renderVectors();
       $("fetch-osm").disabled = !caps.osm_allowed;
-      $("osm-hint").textContent = caps.osm_allowed ? "Writes <DEM dir>/osm/<job id>/ and ticks the layers below." : "Server fetch is off (ATLAS_ALLOW_OSM=1 enables it); run `argus-atlas osm` and pick the files below.";
+      $("osm-hint").textContent = caps.osm_allowed ? "Writes <DEM dir>/osm/<job id>/ and ticks the layers below." : "Server fetch is off (ARGUS_ATLAS_ALLOW_OSM=1 enables it); run `argus-atlas osm` and pick the files below.";
       $("run-controls").disabled = !inputs.dems.length;
-      $("existing").innerHTML = '<option value="">—</option>' + jobs.map((j) => `<option value="${j.job_id}">${j.job_id} (${j.status})</option>`).join("");
+      $("existing").innerHTML = '<option value="">—</option>' + jobs.map((j) => `<option value="${esc(j.job_id)}">${esc(j.job_id)} (${esc(j.status)})</option>`).join("");
       if (!caps.read_only) { const last = jobs.find((j) => j.status !== "controls"); if (last && !$("checkpoint").value) { try { $("checkpoint").value = (await api("GET", `/jobs/${last.job_id}`)).sidecar.bake.checkpoint.name; } catch {} } }
     } catch (err) {
       $("caps").textContent = `Cannot reach ${serverBase()}: ${err.message}`;
@@ -303,14 +305,14 @@
     } finally { $("fetch-osm").disabled = !caps.osm_allowed; }
   }
 
-  // GET /jobs/{id} and POST /controls answer {job_id, status, sidecar}; status is not inside the sidecar.
+  // GET /jobs/{job_id} and POST /controls answer {job_id, status, sidecar}; status is not inside the sidecar.
   const statusOf = (sc) => sc.tiles ? "tiled" : sc.bake ? (sc.bake.aligned ? "baked" : "unaligned") : "controls";
   function showJob(sidecar) {
     job = sidecar;
     const g = sidecar.grid;
     $("grid-info").textContent = `${sidecar.job_id}: ${g.width}×${g.height} px at ${sidecar.resolution.toFixed(1)} m/px, native zoom ${sidecar.native_zoom}, controls: ${Object.keys(sidecar.controls).join(", ")}`;
     const kinds = ["hillshade", ...(sidecar.controls.composite ? ["composite"] : []), ...(sidecar.bake && sidecar.bake.image ? ["fantasy"] : [])];
-    $("control-thumbs").innerHTML = kinds.map((k) => `<figure><img src="${serverBase()}/jobs/${encodeURIComponent(sidecar.job_id)}/preview/${k}?t=${Date.now()}" alt="${k}"><figcaption>${k}</figcaption></figure>`).join("");
+    $("control-thumbs").innerHTML = kinds.map((k) => `<figure><img src="${esc(serverBase())}/jobs/${encodeURIComponent(sidecar.job_id)}/preview/${esc(k)}?t=${Date.now()}" alt="${esc(k)}"><figcaption>${esc(k)}</figcaption></figure>`).join("");
     setState("s-controls", statusOf(sidecar), "ok");
     $("run-bake").disabled = caps.read_only;
     $("run-tiles").disabled = !(sidecar.bake && sidecar.bake.aligned);
@@ -355,16 +357,18 @@
       if (!res.ok) throw new Error(`POST /bake/stream → ${res.status}: ${await res.text()}`);
       const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
       let finished = false;
+      const frame = (line) => {
+        if (!line.trim()) return;
+        const ev = JSON.parse(line); logLine(`[${ev.type}] ${ev.message}`, ev.type === "error" ? "err" : ev.type === "done" ? "done" : "");
+        if (ev.type === "done") finished = true;
+        if (ev.type === "error") { setState("s-bake", ev.message, "err"); }
+      };
       while (true) {
         const { value, done } = await reader.read(); if (done) break;
         buf += dec.decode(value, { stream: true });
-        let nl; while ((nl = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1); if (!line) continue;
-          const ev = JSON.parse(line); logLine(`[${ev.type}] ${ev.message}`, ev.type === "error" ? "err" : ev.type === "done" ? "done" : "");
-          if (ev.type === "done") finished = true;
-          if (ev.type === "error") { setState("s-bake", ev.message, "err"); }
-        }
+        let nl; while ((nl = buf.indexOf("\n")) >= 0) { frame(buf.slice(0, nl)); buf = buf.slice(nl + 1); }
       }
+      frame(buf + dec.decode());  // the last frame may come without its newline
       showJob((await api("GET", `/jobs/${job.job_id}`)).sidecar);
       if (finished && job.bake && job.bake.aligned) { await runTiles(); }
     } catch (err) {

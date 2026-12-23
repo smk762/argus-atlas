@@ -26,17 +26,8 @@ def stop_billing(cloud_event):
     cost = float(msg.get("costAmount", 0))
     kill_at = float(os.environ["KILL_AT"])
     dry_run = os.environ.get("DRY_RUN", "true").lower() == "true"
-    print(
-        json.dumps(
-            {
-                "cost": cost,
-                "kill_at": kill_at,
-                "budget": msg.get("budgetAmount"),
-                "currency": msg.get("currencyCode"),
-                "dry_run": dry_run,
-            }
-        )
-    )
+    print(json.dumps({"cost": cost, "kill_at": kill_at, "budget": msg.get("budgetAmount"),
+                      "currency": msg.get("currencyCode"), "dry_run": dry_run}))
     if cost < kill_at:
         return
 

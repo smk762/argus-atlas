@@ -4,6 +4,13 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- A GDAL failure (not only a failed gate) while stamping, blending or cropping no longer leaves a `.part` file, or the
+  previous bake's `fantasy.tif`, behind.
+- `examples/flow.html` shows file names, job ids and presets as text, never as markup, and reads a last progress frame
+  that comes without its newline. The example guides name the page's origin instead of opening CORS to `*`.
+
 ## [0.7.0] - 2026-12-21
 
 ### Changed

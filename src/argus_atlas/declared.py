@@ -134,7 +134,7 @@ ALLOW_OSM = _atlas(
 )
 ALLOW_DELETE = _atlas(
     "ALLOW_DELETE",
-    'POST /purge/{id} and POST /purge (delete jobs, body {"confirm": "purge"}) are off unless this is set. A\n'
+    'POST /purge/{job_id} and POST /purge (delete jobs, body {"confirm": "purge"}) are off unless this is set. A\n'
     "dev-mode tool for clearing QA leftovers; nothing else (not DEVMODE) turns it on. GET /health echoes it as\n"
     "`delete_allowed`.",
     "ATLAS_ALLOW_DELETE",

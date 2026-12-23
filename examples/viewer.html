@@ -10,14 +10,14 @@
 
   Two ways to load a job, no build step:
     * from a running atlas server (default http://localhost:8105; start it with
-      `argus-atlas serve --cors` and ATLAS_CORS_ORIGINS=* when opening this page
-      from file://) — picks the job from GET /jobs, streams fantasy.pmtiles by
+      `argus-atlas serve --cors` and this page's origin in ARGUS_ATLAS_CORS_ORIGINS,
+      e.g. http://localhost:8106 from `python3 -m http.server 8106`) — picks the job from GET /jobs, streams fantasy.pmtiles by
       HTTP range requests, and can show the hillshade control for comparison;
     * from a local fantasy.pmtiles via the file picker (no server at all).
 
   Place names (`argus-atlas labels`) are a GeoJSON layer drawn on top in the
   basemap's own font, never painted by the model: loaded from
-  GET /jobs/{id}/labels when the job has them, or from a local labels.geojson.
+  GET /jobs/{job_id}/labels when the job has them, or from a local labels.geojson.
   They stay put while the opacity slider fades the raster.
 
   Basemap: OpenFreeMap "liberty" (OpenMapTiles data, no key). Libraries pinned
@@ -309,7 +309,7 @@
       sel.disabled = false; $("load").disabled = false;
       status(`${tiled.length} tiled job(s). Pick one and Load.`);
     } catch (err) {
-      status(`Cannot reach ${base}: ${err.message}\nStart it with ATLAS_CORS_ORIGINS=* argus-atlas serve --cors`, true);
+      status(`Cannot reach ${base}: ${err.message}\nStart it with ARGUS_ATLAS_CORS_ORIGINS=${location.origin === "null" ? "http://localhost:8106 (and serve this page from there, not file://)" : location.origin} argus-atlas serve --cors`, true);
     }
   }
 

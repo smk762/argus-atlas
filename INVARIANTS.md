@@ -24,6 +24,10 @@ argus-ci's suite-rules catalogue (smk762/argus-ci#16) instead of a test here.
 | A job copy carries a bake or tiles, merges into an existing job or leaves a half-made directory; the job listing or a status disagrees with the files | `test_jobs_model::TestNoSequenceOfJobOperationsBreaksTheStore` |
 | Bake, server OSM fetch or purge without its opt-in flag | `test_cli::test_bake_refuses_without_allow_flag`, `test_server::test_bake_stream_403_when_disabled_but_jobs_readable`, `::test_osm_403_when_disabled_and_inputs_lists_dem_dir`, `::test_purge_403_when_disabled` |
 | A write from an untrusted cross-site Origin, or a same-host write by a DNS name that is not trusted | `test_server::test_cross_site_writes_and_rebound_hosts_are_refused` |
+| A guide opens CORS to every origin (`*`), or turns on the write flags without saying they have no login | `test_rules::test_no_guide_opens_cors_to_every_origin`, `::test_the_browser_guides_say_the_write_flags_have_no_login` |
+| A guide serves the whole checkout (`.env` included), or serves it to the network | `test_rules::test_every_http_server_in_a_guide_is_loopback_and_examples_only` |
+| `examples/flow.html` shows a server's value, or an address from its link, as markup | `test_flow_page::test_names_from_the_server_are_shown_as_text`, `::test_a_server_address_from_the_link_cannot_add_markup` |
+| A failed or interrupted bake leaves `job.json` naming a canvas or GeoTIFF that is gone | `test_bake::test_an_interrupted_stamp_leaves_no_record_of_the_old_bake`, `test_chunks::test_a_rerun_that_fails_to_stamp_keeps_the_crop_without_the_geotiff` |
 | A DEM HEAD follows a redirect to `file:` or `ftp:` | `test_dem::test_tile_exists_refuses_a_redirect_off_http` |
 | A seam re-run appends another copy of its commands | `test_chunks::test_a_seam_rerun_keeps_one_set_of_seam_commands` |
 | Purge outside the jobs root, or of a job that is baking | `test_server::test_purge_stays_inside_the_jobs_dir`, `::test_purge_refuses_a_job_that_is_baking` |

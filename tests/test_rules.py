@@ -428,12 +428,13 @@ def test_a_push_to_main_is_never_cancelled_by_the_next_one() -> None:
     assert concurrency["group"] == "ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}"
 
 
-def test_a_release_rerun_gets_past_the_files_it_already_uploaded() -> None:
-    # PyPI refuses a second upload of a file name; github-release needs publish-pypi, so a failure there skips it.
+def test_only_the_testpypi_rehearsal_skips_files_already_uploaded() -> None:
+    # PyPI accepts the same bytes again and refuses different ones. Skipping that refusal would let github-release
+    # replace its assets with files that are not the ones on PyPI.
     jobs = _workflow("release.yml")["jobs"]
-    for job in ("publish-testpypi", "publish-pypi"):
+    for job, skips in (("publish-testpypi", True), ("publish-pypi", False)):
         (upload,) = [s for s in jobs[job]["steps"] if s.get("uses", "").startswith("pypa/gh-action-pypi-publish@")]
-        assert upload["with"].get("skip-existing") is True, job
+        assert upload["with"].get("skip-existing", False) is skips, job
 
 
 def test_the_fork_pr_gap_in_the_name_check_is_written_down() -> None:

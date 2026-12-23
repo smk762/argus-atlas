@@ -62,7 +62,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           repository-url: https://test.pypi.org/legacy/
-          skip-existing: true # see publish-pypi
+          skip-existing: true # a rehearsal: files already there are no fault
 
   publish-pypi:
     runs-on: ubuntu-latest
@@ -85,9 +85,10 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           attestations: true
-          # A re-run of the whole workflow finds its files already uploaded. That must not fail the job, or
-          # github-release (which refreshes an existing release) would be skipped.
-          skip-existing: true
+          # No skip-existing. PyPI accepts a second upload of the same bytes, so a re-run that rebuilds the same
+          # files still reaches github-release. It refuses only different bytes under a published name (a moved tag,
+          # a newer hatchling): skipping that would put a wheel on the GitHub Release that is not the one on PyPI.
+          # To retry a later job, use "Re-run failed jobs", which keeps the built files.
 
   publish-image:
     runs-on: ubuntu-latest

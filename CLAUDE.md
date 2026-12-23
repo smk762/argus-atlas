@@ -38,7 +38,10 @@ gets a check and a row there, not more prose here.
   into the gate, a test, a fixture, a comment or a commit message; tests use fake terms. Fork PRs get no secrets, so
   there the name check is skipped (one notice) while the rest of the gate runs. The first run that checks a fork PR's
   names is then the push to `dev`, after Studio and Realms can already import it. So **before merging a fork PR, run
-  the gate on its head with the denylist set** (`pytest tests/test_rules.py -k opsec`).
+  `dev`'s gate over its docs with the denylist set**. Never run the fork's head: its `conftest.py` and tests are its
+  own code, and could read the denylist or pass anything. In a fresh worktree of `origin/dev`, take only its text:
+  `git fetch origin pull/<n>/head && git checkout FETCH_HEAD -- docs README.md CHANGELOG.md .env.example`, then
+  `pytest tests/test_rules.py -k opsec` with `OPSEC_DENYLIST` set (a skipped test means it isn't).
 - `docs/` is imported by Studio and Realms at `dev` HEAD: `docs/your-first-bake.md` uses `.env` placeholders
   (`<GPU_HOST>`, `$ATLAS_*_HOST`), never real hosts. The v0 product spec isn't committed; **What this is** and the
   README summarise it.

@@ -446,6 +446,37 @@ def test_only_a_final_release_moves_latest() -> None:
     assert tags and set(tags) == {"pep440"}  # pep440 + latest=auto: alphas and rcs get their version tag only
 
 
+def _workflow(name: str) -> dict:
+    return yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
+
+
+def test_a_push_to_main_is_never_cancelled_by_the_next_one() -> None:
+    # main-not-ahead looks at one push: cancelled (or dropped while queued), that push is never checked.
+    concurrency = _workflow("ci.yml")["concurrency"]
+    assert concurrency["group"] == "ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}"
+
+
+def test_only_the_testpypi_rehearsal_skips_files_already_uploaded() -> None:
+    # PyPI accepts the same bytes again and refuses different ones. Skipping that refusal would let github-release
+    # replace its assets with files that are not the ones on PyPI.
+    jobs = _workflow("release.yml")["jobs"]
+    for job, skips in (("publish-testpypi", True), ("publish-pypi", False)):
+        (upload,) = [s for s in jobs[job]["steps"] if s.get("uses", "").startswith("pypa/gh-action-pypi-publish@")]
+        assert upload["with"].get("skip-existing", False) is skips, job
+
+
+def test_a_testpypi_failure_does_not_withhold_the_github_release() -> None:
+    # An `if` without a status function gets an implicit success(), which looks at every job before this one.
+    job = _workflow("release.yml")["jobs"]["github-release"]
+    assert job["needs"] == "publish-pypi"
+    assert job.get("if") == "!cancelled() && needs.publish-pypi.result == 'success'"
+
+
+def test_the_fork_pr_gap_in_the_name_check_is_written_down() -> None:
+    text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "before merging a fork PR, run" in text and "pytest tests/test_rules.py -k opsec" in text
+
+
 # --- The suite can find the service: discovery labels, and a suite file that is optional --------------------------
 
 

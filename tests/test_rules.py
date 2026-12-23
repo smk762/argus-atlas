@@ -437,6 +437,13 @@ def test_only_the_testpypi_rehearsal_skips_files_already_uploaded() -> None:
         assert upload["with"].get("skip-existing", False) is skips, job
 
 
+def test_a_testpypi_failure_does_not_withhold_the_github_release() -> None:
+    # An `if` without a status function gets an implicit success(), which looks at every job before this one.
+    job = _workflow("release.yml")["jobs"]["github-release"]
+    assert job["needs"] == "publish-pypi"
+    assert job.get("if") == "!cancelled() && needs.publish-pypi.result == 'success'"
+
+
 def test_the_fork_pr_gap_in_the_name_check_is_written_down() -> None:
     text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     assert "before merging a fork PR, run" in text and "pytest tests/test_rules.py -k opsec" in text

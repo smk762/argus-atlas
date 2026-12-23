@@ -157,6 +157,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: publish-pypi
+    # Without an `if`, a job is skipped when any job before it failed, and publish-pypi goes ahead after a TestPyPI
+    # failure: v0.7.0 reached PyPI and this job never ran.
+    if: "!cancelled() && needs.publish-pypi.result == 'success'"
     permissions:
       contents: write
     steps:

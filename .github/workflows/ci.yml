@@ -129,3 +129,6 @@ jobs:
     # argus-ci suite rules: lint rules that each eliminate a finding class. New violations fail;
     # existing ones are in .suite-rules-baseline.json, which may only shrink.
     uses: smk762/argus-ci/.github/workflows/suite-rules.yml@02cc7ae59c58c1136a4e460f4baca9957fd49ff2 # v1.4.0
+
+  branch-rules:
+    uses: smk762/argus-ci/.github/workflows/branch-rules.yml@02cc7ae59c58c1136a4e460f4baca9957fd49ff2 # v1.4.0

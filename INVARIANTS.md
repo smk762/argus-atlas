@@ -44,6 +44,7 @@ argus-ci's suite-rules catalogue (smk762/argus-ci#16) instead of a test here.
 | An image whose default user is root | `test_rules::test_the_image_never_runs_as_root` |
 | A failed bake reported to the GPU broker as `ok`, or a yielded block re-queued on another node | `test_gpu::test_a_failed_bake_is_reported_to_the_broker_as_failed`, `::test_a_block_holds_one_lease_and_requeues_on_the_same_node_when_asked` |
 | Published tiles without the Copernicus and OSM (ODbL) attribution | `test_attribution::test_tiles_and_mosaic_carry_copernicus_and_osm_attribution`, `::test_a_dem_of_unknown_origin_is_published_with_a_warning` |
+| A release published from a tag whose commit is not on `main` (a pre-release: `dev` or `main`) | `test_release_workflow::test_a_tag_is_published_only_from_its_branch`, `::test_every_release_job_waits_for_the_tag_guard` |
 | `docs/cli.md` out of step with the CLI | CI `docs` job (`make docs-check`) |
 | A dependency change without `make lock` | CI `uv sync --locked` (`docs` and `test` jobs) |
 | A release tag without its own CHANGELOG heading | `release.yml` `github-release` job |

@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 import subprocess
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -86,6 +87,32 @@ def _replies(**changes: object) -> dict:
     }
 
 
+class _SafetyParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.tags: list[str] = []
+        self.attrs: list[tuple[str, str | None]] = []
+        self.text: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.tags.append(tag.lower())
+        self.attrs.extend((name.lower(), value) for name, value in attrs)
+
+    def handle_data(self, data: str) -> None:
+        self.text.append(data)
+
+
+def _assert_escaped_as_text(markup: str, payload: str) -> None:
+    assert payload not in markup, f"raw payload appeared in HTML: {markup}"
+    parser = _SafetyParser()
+    parser.feed(markup)
+    assert "img" not in parser.tags, f"injected <img> tag in HTML: {markup}"
+    event_attrs = [name for name, _ in parser.attrs if name.startswith("on")]
+    assert not event_attrs, f"injected event handler attributes {event_attrs} in HTML: {markup}"
+    values = [*parser.text, *(v for _, v in parser.attrs if v is not None)]
+    assert any(payload in val for val in values), f"payload missing from text/attributes: {markup}"
+
+
 def test_names_from_the_server_are_shown_as_text() -> None:
     preset = {"name": EVIL, "title": EVIL, "recommended": True, "blurb": "", "denoise": 1, "cfg": 1, "steps": 1}
     page = _run(
@@ -99,8 +126,13 @@ def test_names_from_the_server_are_shown_as_text() -> None:
         )
     )
     for id_ in ("caps", "dem", "vectors", "preset", "existing"):
-        assert "onerror" in page["html"][id_], f"{id_}: the name should be there, as text"
-        assert "<img" not in page["html"][id_] and 'x">' not in page["html"][id_], page["html"][id_]
+        _assert_escaped_as_text(page["html"][id_], EVIL)
+
+
+def test_xss_check_rejects_attribute_breakout() -> None:
+    injectable = '<option value="x" onfocus="alert(1)" data-x="onerror">x</option>'
+    with pytest.raises(AssertionError):
+        _assert_escaped_as_text(injectable, EVIL)
 
 
 def test_a_server_address_from_the_link_cannot_add_markup() -> None:

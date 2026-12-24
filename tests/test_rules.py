@@ -461,12 +461,30 @@ def test_weights_are_mounted_read_only_and_never_copied_into_the_image() -> None
     assert "data/*/*" in ignored  # ./data/models, the default models mount, stays out of `COPY . .`
 
 
+_COMPOSE_USER_RE = re.compile(r"^\$\{UID:-([^}]+)\}:\$\{GID:-([^}]+)\}$")
+
+
+def _compose_user_is_non_root(user: str) -> bool:
+    match = _COMPOSE_USER_RE.fullmatch(user)
+    if not match:
+        return False
+    uid_default, gid_default = match.group(1), match.group(2)
+    return uid_default.isdigit() and int(uid_default) > 0 and gid_default.isdigit() and int(gid_default) > 0
+
+
 def test_compose_never_runs_as_root_on_the_mounts() -> None:
     services = _compose()["services"]
     for name in ("atlas", "serve", "test"):
         user = str(services[name].get("user", ""))
-        assert user.startswith("${UID") and ":${GID" in user, (name, user)
+        assert _compose_user_is_non_root(user), (name, user)
     assert services["test"]["environment"]["PYTHONDONTWRITEBYTECODE"] == "1"
+
+
+def test_compose_user_guard_rejects_root_fallbacks() -> None:
+    assert _compose_user_is_non_root("${UID:-1000}:${GID:-1000}")
+    assert not _compose_user_is_non_root("${UID:-0}:${GID:-0}")
+    assert not _compose_user_is_non_root("${UID:-0}:${GID:-1000}")
+    assert not _compose_user_is_non_root("${UID:-root}:${GID:-root}")
 
 
 def _final_stage_user(dockerfile: str) -> str | None:

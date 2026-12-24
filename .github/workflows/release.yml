@@ -12,9 +12,36 @@ permissions:
   id-token: write
 
 jobs:
+  # Every other job needs this one, directly or through build: nothing is built or published from a tag on a commit
+  # that never went through a reviewed branch.
+  tag-on-branch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # both branches and their history
+      - name: A final is on main, a pre-release on dev or main
+        run: |
+          case "$GITHUB_REF_NAME" in
+            *-*|*rc*|*a[0-9]*|*b[0-9]*) branches="dev main" ;;
+            *) branches="main" ;;
+          esac
+          for branch in $branches; do
+            if git merge-base --is-ancestor "$GITHUB_SHA" "origin/$branch"; then
+              echo "$GITHUB_REF_NAME is on $branch"
+              exit 0
+            fi
+          done
+          echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on: $branches. Nothing is published."
+          exit 1
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    needs: tag-on-branch
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

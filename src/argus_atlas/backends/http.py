@@ -53,7 +53,31 @@ def encode_multipart(
     return b"".join(parts), boundary
 
 
-def _http_only_opener() -> urllib.request.OpenerDirector:
+def _origin(url: str) -> tuple[str, str | None, int | None]:
+    """(scheme, host, port) of *url*, the port defaulted from the scheme. ValueError for a port that is no port."""
+    parts = urllib.parse.urlsplit(url)
+    scheme = parts.scheme.lower()
+    return scheme, parts.hostname, parts.port or {"https": 443, "http": 80}.get(scheme)
+
+
+class _SameOriginRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only within the origin that was asked; any other is raised as the 30x it is.
+
+    ComfyUI is one configured address. Whatever answers there must not turn a request into one to loopback, the
+    LAN or a cloud metadata address that only this machine can reach.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201, PLR0913
+        try:
+            same = _origin(newurl) == _origin(req.full_url)
+        except ValueError:
+            same = False
+        if not same:
+            raise urllib.error.HTTPError(req.full_url, code, "redirect to another origin refused", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _http_only_opener(redirects: urllib.request.HTTPRedirectHandler) -> urllib.request.OpenerDirector:
     """build_opener's handlers minus file:, ftp: and data:, so neither a URL nor a redirect opens those.
 
     urllib's default opener follows a 30x to ``ftp://`` and opens ``file:``/``data:`` URLs; a ComfyUI host
@@ -66,14 +90,16 @@ def _http_only_opener() -> urllib.request.OpenerDirector:
         urllib.request.HTTPHandler(),
         urllib.request.HTTPSHandler(),
         urllib.request.HTTPDefaultErrorHandler(),
-        urllib.request.HTTPRedirectHandler(),
+        redirects,
         urllib.request.HTTPErrorProcessor(),
     ):
         opener.add_handler(handler)
     return opener
 
 
-_OPENER = _http_only_opener()
+_OPENER = _http_only_opener(_SameOriginRedirect())
+# For a public download, whose bucket or mirror may well answer from another host (the DEM source).
+_ANY_HOST_OPENER = _http_only_opener(urllib.request.HTTPRedirectHandler())
 
 
 class UrllibTransport:

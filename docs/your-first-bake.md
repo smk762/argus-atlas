@@ -112,7 +112,9 @@ No public cartography LoRA is on Hugging Face; Civitai has several SDXL ones ("F
 ```bash
 python3 -I scripts/fetch_civitai_lora.py --list 382959
 CIVITAI_TOKEN=... python3 -I scripts/fetch_civitai_lora.py --out ./models 382959
-rsync -av ./models/loras/ <GPU_HOST>:"$ATLAS_MODELS_HOST"/loras/
+rsync -av ./models/loras/ <GPU_HOST>:<GPU_HOST_MODELS_DIR>/loras/
 ```
+
+`<GPU_HOST_MODELS_DIR>` is the path `ATLAS_MODELS_HOST` has in the GPU host's `.env`, written out: neither your shell nor the remote one has that variable set. On the GPU host itself, copy into that directory without the `<GPU_HOST>:`.
 
 Bake with the LoRA template (`EXAMPLE_TEMPLATE`, patched as above), `--lora <name> --lora-weight 0.5`, and the LoRA's trigger word in `--prompt`. At 0.8 the Fantasy Map LoRA starts to fight the ControlNet (shorelines soften); 0.5 keeps its style with crisp geometry.

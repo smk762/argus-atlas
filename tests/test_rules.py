@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import os
 import re
+import shlex
 import tomllib
 from pathlib import Path
 
@@ -293,7 +294,7 @@ def test_the_readme_names_every_route_as_the_app_does() -> None:
     app = create_app()
     routes = {(method.upper(), path) for path, operations in app.openapi()["paths"].items() for method in operations}
     routes.add(("GET", "/health"))  # from argus-cortex, left out of the schema
-    assert table and table <= routes, sorted(table - routes)
+    assert table == routes, {"undocumented": sorted(routes - table), "not served": sorted(table - routes)}
 
 
 def test_no_guide_opens_cors_to_every_origin() -> None:
@@ -306,6 +307,47 @@ def test_no_guide_opens_cors_to_every_origin() -> None:
     ]
     open_cors = re.compile(r"CORS_ORIGINS=['\"]?\*")
     assert not [path.name for path in guides if open_cors.search(path.read_text(encoding="utf-8"))]
+
+
+def _shares_only_examples_on_loopback(command: str) -> bool:
+    """Whether an ``http.server`` command, run from the repo root, binds loopback and serves ``examples/`` alone.
+
+    Read as argparse reads it: ``--flag value`` or ``--flag=value``, a prefix or ``-b``/``-d`` for the long name.
+    Each flag must be given exactly once, since the last one wins.
+    """
+    words = shlex.split(command)
+    given: dict[str, list[str]] = {"--bind": [], "--directory": []}
+    for i, word in enumerate(words):
+        flag, eq, value = word.partition("=")
+        for name in given:
+            if len(flag) > 2 and name.startswith(flag):
+                given[name].append(value if eq else "".join(words[i + 1 : i + 2]))
+            elif word.startswith(name[1:3]):
+                given[name].append(word[2:] or "".join(words[i + 1 : i + 2]))
+    return given["--bind"] == ["127.0.0.1"] and [(ROOT / d).resolve() for d in given["--directory"]] == [
+        (ROOT / "examples").resolve()
+    ]
+
+
+@pytest.mark.parametrize(
+    ("flags", "safe"),
+    [
+        ("--bind 127.0.0.1 --directory examples", True),
+        ("--directory=examples/ --bind=127.0.0.1", True),
+        ("-b 127.0.0.1 -d examples", True),
+        ("--bind 127.0.0.1 --bind 0.0.0.0 --directory examples", False),
+        ("--bind 127.0.0.1 -b 0.0.0.0 --directory examples", False),
+        ("--bind 127.0.0.1 --bin=0.0.0.0 --directory examples", False),
+        ("--bind 127.0.0.10 --directory examples", False),
+        ("--bind 127.0.0.1 --directory examples/..", False),
+        ("--bind 127.0.0.1 --directory examples --dir .", False),
+        ("--bind 127.0.0.1 --directory examples -d.", False),
+        ("--bind 127.0.0.1", False),
+        ("--directory examples", False),
+    ],
+)
+def test_the_http_server_check_reads_flags_as_argparse_does(flags: str, safe: bool) -> None:
+    assert _shares_only_examples_on_loopback(f"-m http.server 8106 {flags}") is safe
 
 
 def test_every_http_server_in_a_guide_is_loopback_and_examples_only() -> None:
@@ -322,7 +364,7 @@ def test_every_http_server_in_a_guide_is_loopback_and_examples_only() -> None:
         for match in re.findall(r"-m http\.server[^`#\n]*", path.read_text(encoding="utf-8"))
     ]
     assert commands
-    assert not [c for c in commands if "--bind 127.0.0.1" not in c[1] or "--directory examples" not in c[1]]
+    assert not [c for c in commands if not _shares_only_examples_on_loopback(c[1])]
 
 
 def test_the_browser_guides_say_the_write_flags_have_no_login() -> None:
@@ -330,6 +372,13 @@ def test_the_browser_guides_say_the_write_flags_have_no_login() -> None:
         text = (ROOT / name).read_text(encoding="utf-8")
         assert "ARGUS_ATLAS_ALLOW_BAKE=1" in text and re.search(r"no (?:login|authentication)", text), name
         assert "127.0.0.1" in text and "http://<host>:8105" not in text, name
+
+
+def test_no_guide_expands_a_local_variable_in_a_path_on_another_host() -> None:
+    """The reader's shell fills it in, or drops it: `<GPU_HOST>:"$ATLAS_MODELS_HOST"/loras/` became `:/loras/`."""
+    guides = [ROOT / "README.md", *ROOT.glob("docs/**/*.md"), *ROOT.glob("examples/*.md")]
+    remote = re.compile(r"""<\w*HOST>:['"]?\$""")
+    assert not [path.name for path in guides if remote.search(path.read_text(encoding="utf-8"))]
 
 
 def test_no_route_builds_labels() -> None:

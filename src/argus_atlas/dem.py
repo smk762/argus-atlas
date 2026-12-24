@@ -31,7 +31,7 @@ from pathlib import Path
 import structlog
 
 from argus_atlas import gdal_ops
-from argus_atlas.backends.http import _OPENER
+from argus_atlas.backends.http import _ANY_HOST_OPENER as _OPENER
 from argus_atlas.hashing import sha256_file
 from argus_atlas.models import AtlasError, BBox
 

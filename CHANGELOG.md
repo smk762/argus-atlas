@@ -18,6 +18,8 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
   fails keeps its published crop without naming that file (#148).
 - `examples/viewer.html` suggests a usable CORS origin when it is opened from disk, and a server command that shares
   only `examples/`, on loopback (#148).
+- The ComfyUI transport follows a redirect only within the configured origin (same scheme, host and port), so what
+  answers there cannot send a request on to another host. Point `COMFYUI_BASE_URL` at the final address.
 
 ## [0.7.0] - 2026-12-21
 

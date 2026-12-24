@@ -561,6 +561,42 @@ def test_the_fork_pr_gap_in_the_name_check_is_written_down() -> None:
     assert "before merging a fork PR, run" in text and "pytest tests/test_rules.py -k opsec" in text
 
 
+def test_terraform_json_tfvars_are_ignored() -> None:
+    ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert "deploy/gcp/**/*.tfvars.json" in ignored
+
+
+def test_first_bake_does_not_pass_civitai_token_inline() -> None:
+    text = (ROOT / "docs" / "your-first-bake.md").read_text(encoding="utf-8")
+    assert "CIVITAI_TOKEN=..." not in text
+    assert "read -rs" in text and "export CIVITAI_TOKEN" in text
+
+
+def test_opsec_denylist_is_never_exposed_to_pr_test_job() -> None:
+    jobs = _workflow("ci.yml")["jobs"]
+    assert "OPSEC_DENYLIST" not in (jobs["test"].get("env") or {})
+    secret_jobs = [name for name, job in jobs.items() if "OPSEC_DENYLIST" in (job.get("env") or {})]
+    assert secret_jobs, "OPSEC_DENYLIST check must still run on trusted pushes"
+    for name in secret_jobs:
+        assert jobs[name].get("if") == "github.event_name == 'push'", name
+
+
+def test_release_checks_image_health_before_pushing() -> None:
+    steps = _workflow("release.yml")["jobs"]["publish-image"]["steps"]
+    load_idx = next(
+        i
+        for i, s in enumerate(steps)
+        if s.get("uses", "").startswith("docker/build-push-action@") and s.get("with", {}).get("load") is True
+    )
+    check_idx = next(i for i, s in enumerate(steps) if "/health" in s.get("name", ""))
+    push_idx = next(
+        i
+        for i, s in enumerate(steps)
+        if s.get("uses", "").startswith("docker/build-push-action@") and s.get("with", {}).get("push") is True
+    )
+    assert load_idx < check_idx < push_idx, (load_idx, check_idx, push_idx)
+
+
 # --- The suite can find the service: discovery labels, and a suite file that is optional --------------------------
 
 

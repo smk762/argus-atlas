@@ -111,7 +111,8 @@ No public cartography LoRA is on Hugging Face; Civitai has several SDXL ones ("F
 
 ```bash
 python3 -I scripts/fetch_civitai_lora.py --list 382959
-CIVITAI_TOKEN=... python3 -I scripts/fetch_civitai_lora.py --out ./models 382959
+read -rs -p "Civitai token: " CIVITAI_TOKEN && printf '\n' && export CIVITAI_TOKEN
+python3 -I scripts/fetch_civitai_lora.py --out ./models 382959
 rsync -av ./models/loras/ <GPU_HOST>:<GPU_HOST_MODELS_DIR>/loras/
 ```
 

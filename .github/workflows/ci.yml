@@ -61,9 +61,6 @@ jobs:
         python-version: ["3.12", "3.13"]
     env:
       ATLAS_TEST_REQUIRE_GDAL: "1"
-      # Private names the docs opsec gate refuses (tests/test_rules.py), kept out of git. Empty (e.g. a PR from a
-      # fork, which gets no secrets) skips only the name check.
-      OPSEC_DENYLIST: ${{ secrets.OPSEC_DENYLIST }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,6 +75,21 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --all-extras --python ${{ matrix.python-version }}
       - run: uv run --no-sync pytest --tb=short -q
+
+  opsec-denylist:
+    # Only expose OPSEC_DENYLIST on trusted pushes to dev/main, never to unreviewed PR test code.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPSEC_DENYLIST: ${{ secrets.OPSEC_DENYLIST }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked --all-extras --python 3.12
+      - run: uv run --no-sync pytest tests/test_rules.py -k opsec --tb=short -q
 
   build:
     runs-on: ubuntu-latest

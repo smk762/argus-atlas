@@ -6,7 +6,9 @@ import os
 import re
 import subprocess
 from pathlib import Path
+from unittest import mock
 
+import pytest
 from typer.main import get_command
 
 from argus_atlas.cli import app
@@ -33,15 +35,42 @@ def test_serve_defaults_to_loopback() -> None:
     assert '--host, "0.0.0.0"' in compose
 
 
+def _is_git_worktree(path: Path) -> bool:
+    probe = subprocess.run(
+        ["git", "rev-parse", "--is-inside-work-tree"],
+        cwd=path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if probe.returncode == 0:
+        return probe.stdout.strip() == "true"
+    if probe.returncode == 128 and "not a git repository" in probe.stderr.lower():
+        return False
+    raise AssertionError(f"git rev-parse failed ({probe.returncode}): {probe.stderr.strip()}")
+
+
 def test_env_variants_are_ignored_and_the_example_is_kept() -> None:
     lines = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
     assert ".env.*" in lines
     assert "!.env.example" in lines
+    if not _is_git_worktree(ROOT):
+        pytest.skip("tree is not a git checkout")
     ignored = subprocess.run(["git", "check-ignore", "-q", ".env.local"], cwd=ROOT, check=False)
-    if ignored.returncode != 128:  # 128: this tree is not a git checkout (some validators)
-        kept = subprocess.run(["git", "check-ignore", "-q", ".env.example"], cwd=ROOT, check=False)
-        assert ignored.returncode == 0
-        assert kept.returncode == 1
+    kept = subprocess.run(["git", "check-ignore", "-q", ".env.example"], cwd=ROOT, check=False)
+    assert ignored.returncode == 0
+    assert kept.returncode == 1
+
+
+def test_git_worktree_check_does_not_swallow_fatal_errors() -> None:
+    dubious = subprocess.CompletedProcess(
+        ["git", "rev-parse", "--is-inside-work-tree"],
+        returncode=128,
+        stdout="",
+        stderr="fatal: detected dubious ownership in repository at '/repo'\n",
+    )
+    with mock.patch("subprocess.run", return_value=dubious), pytest.raises(AssertionError, match="dubious ownership"):
+        _is_git_worktree(ROOT)
 
 
 def test_publish_without_src_copies_every_job(tmp_path: Path) -> None:

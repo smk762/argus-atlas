@@ -28,6 +28,7 @@ argus-ci's suite-rules catalogue (smk762/argus-ci#16) instead of a test here.
 | A guide serves the whole checkout (`.env` included), or serves it to the network | `test_rules::test_every_http_server_in_a_guide_is_loopback_and_examples_only` |
 | `examples/flow.html` shows a server's value, or an address from its link, as markup | `test_flow_page::test_names_from_the_server_are_shown_as_text`, `::test_a_server_address_from_the_link_cannot_add_markup` |
 | A failed or interrupted bake leaves `job.json` naming a canvas or GeoTIFF that is gone | `test_bake::test_an_interrupted_stamp_leaves_no_record_of_the_old_bake`, `test_chunks::test_a_rerun_that_fails_to_stamp_keeps_the_crop_without_the_geotiff` |
+| The ComfyUI transport follows a redirect to another origin | `test_comfyui::test_the_transport_follows_a_redirect_only_within_its_own_origin` |
 | A DEM HEAD follows a redirect to `file:` or `ftp:` | `test_dem::test_tile_exists_refuses_a_redirect_off_http` |
 | A seam re-run appends another copy of its commands | `test_chunks::test_a_seam_rerun_keeps_one_set_of_seam_commands` |
 | Purge outside the jobs root, or of a job that is baking | `test_server::test_purge_stays_inside_the_jobs_dir`, `::test_purge_refuses_a_job_that_is_baking` |

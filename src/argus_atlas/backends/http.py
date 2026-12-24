@@ -57,7 +57,8 @@ def _origin(url: str) -> tuple[str, str | None, int | None]:
     """(scheme, host, port) of *url*, the port defaulted from the scheme. ValueError for a port that is no port."""
     parts = urllib.parse.urlsplit(url)
     scheme = parts.scheme.lower()
-    return scheme, parts.hostname, parts.port or {"https": 443, "http": 80}.get(scheme)
+    port = parts.port if parts.port is not None else {"https": 443, "http": 80}.get(scheme)
+    return scheme, parts.hostname, port
 
 
 class _SameOriginRedirect(urllib.request.HTTPRedirectHandler):

@@ -15,19 +15,31 @@ JOBS = yaml.safe_load(
 GUARD = "tag-on-branch"
 
 
-def _needs(job: str) -> set[str]:
-    needs = JOBS[job].get("needs", [])
+def _needs(job: str, jobs: dict[str, dict] = JOBS) -> set[str]:
+    needs = jobs[job].get("needs", [])
     direct = {needs} if isinstance(needs, str) else set(needs)
-    return direct.union(*map(_needs, direct))
+    return direct.union(*(_needs(dep, jobs) for dep in direct))
+
+
+def _assert_every_job_waits_for_guard(jobs: dict[str, dict]) -> None:
+    assert [job for job in jobs if job != GUARD and GUARD not in _needs(job, jobs)] == []
+    # A job with its own `if` runs after a failed need unless it asks for that need's success.
+    for job, spec in jobs.items():
+        condition = str(spec.get("if", ""))
+        assert "always()" not in condition, job
+        assert "failure()" not in condition or f"needs.{GUARD}.result == 'success'" in condition, job
+        assert "!cancelled()" not in condition or ".result == 'success'" in condition, job
 
 
 def test_every_release_job_waits_for_the_tag_guard() -> None:
-    assert [job for job in JOBS if job != GUARD and GUARD not in _needs(job)] == []
-    # A job with its own `if` runs after a failed need unless it asks for that need's success.
-    for job, spec in JOBS.items():
-        condition = str(spec.get("if", ""))
-        assert "always()" not in condition, job
-        assert "!cancelled()" not in condition or ".result == 'success'" in condition, job
+    _assert_every_job_waits_for_guard(JOBS)
+
+
+@pytest.mark.parametrize("bad_if", ["failure()", "failure() || cancelled()"])
+def test_guard_check_rejects_failure_conditions(bad_if: str) -> None:
+    jobs = {GUARD: {}, "publish": {"needs": GUARD, "if": bad_if}}
+    with pytest.raises(AssertionError, match="publish"):
+        _assert_every_job_waits_for_guard(jobs)
 
 
 @pytest.fixture(scope="module")

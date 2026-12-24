@@ -59,6 +59,7 @@ def test_describe_lists_base_models_when_a_version_has_none() -> None:
         ("https://civitai.com/api/download/models/1?x=1", True),
         ("https://civitai.com:443/other", True),
         ("http://civitai.com/api/download/models/1", False),  # downgrade: cleartext token
+        ("https://civitai.com:0/api/download/models/1", False),
         ("https://civitai.com:8443/api/download/models/1", False),
         ("https://cdn.example.net/file", False),
     ],

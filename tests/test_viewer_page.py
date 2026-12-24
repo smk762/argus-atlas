@@ -14,8 +14,8 @@ PAGE = Path(__file__).resolve().parents[1] / "examples" / "viewer.html"
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
 HARNESS = r"""
-const { script, jobs, steps } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-const elements = {}, held = {}, mapOn = {}, winOn = {}, docOn = {};
+const { script, jobs, steps, labelsStatus } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const elements = {}, held = {}, mapOn = {}, winOn = {}, docOn = {}, addedArchives = [];
 const element = () => {
   const on = {};
   return { value: "80", innerHTML: "", textContent: "", checked: true, disabled: false, classList: { toggle() {} },
@@ -61,10 +61,17 @@ class PMTiles {
     return { minLon: 0, minLat: 0, maxLon: 1, maxLat: 1, minZoom: 1, maxZoom: 2 };
   }
 }
-globalThis.pmtiles = { Protocol: class { add() {} }, PMTiles };
+globalThis.pmtiles = { Protocol: class { add(a) { addedArchives.push(a.source.getKey()); } }, PMTiles };
 get("server").value = "http://atlas";
 globalThis.fetch = async (url) => {
-  const id = url.split("/")[4];
+  const parts = url.split("/");
+  const id = parts[4];
+  if (parts[5] === "labels") {
+    const code = (labelsStatus && labelsStatus[id]) || 200;
+    return code === 200
+      ? { ok: true, status: 200, json: async () => ({ type: "FeatureCollection", job: id, features: [] }) }
+      : { ok: false, status: code };
+  }
   await gate("job:" + id);
   return jobs[id] ? { ok: true, json: async () => ({ sidecar: jobs[id] }) } : { ok: false, status: 404 };
 };
@@ -94,7 +101,7 @@ const prevented = [];
   const url = (id) => { const s = sources[id]; return s ? s.url || s.data : null; };
   console.log(JSON.stringify({
     fantasy: url("atlas-fantasy"), hillshade: url("atlas-hillshade"), labels: url("atlas-labels-dots"),
-    status: get("status").textContent, visibility, paint, prevented, pmtilesKeys,
+    status: get("status").textContent, visibility, paint, prevented, pmtilesKeys, addedArchives,
     hillshadeOff: get("show-hillshade").disabled, labelsOff: get("show-labels").disabled }));
 })();
 """
@@ -109,9 +116,9 @@ def _job(name: str, *, hillshade: bool = True, labels: bool = True) -> dict:
     }
 
 
-def _run(jobs: dict[str, dict], *steps: tuple[str, object]) -> dict:
+def _run(jobs: dict[str, dict], *steps: tuple[str, object], labels_status: dict[str, int] | None = None) -> dict:
     script = re.findall(r"<script>(.*?)</script>", PAGE.read_text(encoding="utf-8"), re.DOTALL)[-1]
-    request = json.dumps({"script": script, "jobs": jobs, "steps": steps})
+    request = json.dumps({"script": script, "jobs": jobs, "steps": steps, "labelsStatus": labels_status or {}})
     proc = subprocess.run(["node", "-e", HARNESS], input=request, capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)
@@ -124,7 +131,7 @@ def test_a_late_answer_never_draws_over_the_job_picked_since(slow: str, b_labels
     page = _run(jobs, ("hold", slow), ("load", "a"), ("load", "b"), ("release", slow))
     assert page["fantasy"] == "pmtiles://http://atlas/jobs/b/archive"
     assert page["hillshade"] == "http://atlas/jobs/b/preview/hillshade"
-    assert page["labels"] == ("http://atlas/jobs/b/labels" if b_labels else None)
+    assert page["labels"] == ({"type": "FeatureCollection", "job": "b", "features": []} if b_labels else None)
     assert page["status"].startswith("b:") and "ckpt-b" in page["status"] and "ckpt-a" not in page["status"]
 
 
@@ -150,6 +157,18 @@ def test_the_hillshade_control_is_offered_only_for_a_preview_that_exists() -> No
     page = _run(jobs, ("load", "a"), ("map-error", "atlas-hillshade"))
     assert page["hillshade"] is None and page["hillshadeOff"]
     assert page["status"].startswith("a:") and "hillshade not shown: HTTP 404" in page["status"]
+
+
+def test_a_failed_labels_request_surfaces_error_instead_of_reporting_success() -> None:
+    page = _run({"a": _job("a", labels=True)}, ("load", "a"), labels_status={"a": 500})
+    assert page["labels"] is None and page["labelsOff"]
+    assert "place names not shown" in page["status"] and "place name(s)" not in page["status"]
+
+
+def test_a_stale_load_does_not_register_its_archive_with_the_protocol() -> None:
+    jobs = {"a": _job("a"), "b": _job("b")}
+    page = _run(jobs, ("hold", "archive:a"), ("load", "a"), ("load", "b"), ("release", "archive:a"))
+    assert page["addedArchives"] == ["http://atlas/jobs/b/archive"]
 
 
 @pytest.mark.parametrize(

@@ -19,12 +19,14 @@ terraform {
 provider "google" {
   project = var.project_id
   region  = var.region
-  zone    = var.zone
+  zone    = local.zone
 }
 
 locals {
   # Buckets stay put when the VM moves region (a bucket can't change location without being recreated).
   bucket_location = coalesce(var.bucket_location, var.region)
+  # Follow var.region unless an explicit zone is set.
+  zone = coalesce(var.zone, "${var.region}-a")
 }
 
 resource "google_project_service" "apis" {
@@ -127,13 +129,13 @@ resource "google_compute_disk" "data" {
   name = "atlas-data"
   type = "pd-balanced"
   size = var.data_disk_gb
-  zone = var.zone
+  zone = local.zone
 }
 
 resource "google_compute_instance" "bake" {
   name                      = "atlas-bake"
   machine_type              = var.machine_type # g2-* comes with its L4 attached; no guest_accelerator block
-  zone                      = var.zone
+  zone                      = local.zone
   tags                      = ["atlas-bake"]
   allow_stopping_for_update = true
 
@@ -191,7 +193,16 @@ resource "google_compute_instance" "bake" {
   # A new image in the family must not recreate the VM; `terraform apply -replace=google_compute_instance.bake` picks it up.
   lifecycle {
     ignore_changes = [boot_disk[0].initialize_params[0].image]
+    precondition {
+      condition     = startswith(local.zone, "${var.region}-")
+      error_message = "zone (${local.zone}) must be in region ${var.region}."
+    }
   }
 
-  depends_on = [google_storage_bucket_iam_member.models_read, google_storage_bucket_iam_member.data_rw, google_storage_bucket_iam_member.bucket_get]
+  depends_on = [
+    google_storage_bucket_iam_member.models_read,
+    google_storage_bucket_iam_member.data_rw,
+    google_storage_bucket_iam_member.bucket_get,
+    google_secret_manager_secret_iam_member.r2_token,
+  ]
 }

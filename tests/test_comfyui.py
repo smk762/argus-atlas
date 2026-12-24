@@ -277,6 +277,68 @@ def test_the_transport_opener_has_no_handler_for_other_schemes(scheme: str) -> N
         http_backend._OPENER.open(urllib.request.Request(url), timeout=1)
 
 
+@pytest.fixture
+def redirecting():  # noqa: ANN201
+    """``(base, target, seen)``: a server whose /away goes to *target[0]* and /near to its own /here; paths asked."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    target, seen = [""], []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            seen.append((self.server.server_address[1], self.path))
+            location = {"/away": target[0], "/near": "/here"}.get(self.path)
+            body = b"" if location else b'{"ok": true}'
+            self.send_response(302 if location else 200)
+            if location:
+                self.send_header("Location", location)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A003
+            return
+
+    servers = [HTTPServer(("127.0.0.1", 0), Handler) for _ in range(2)]
+    threads = [Thread(target=s.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True) for s in servers]
+    for thread in threads:
+        thread.start()
+    base, other = (f"http://127.0.0.1:{s.server_address[1]}" for s in servers)
+    target[0] = f"{other}/here"
+    yield base, target, seen
+    for server, thread in zip(servers, threads, strict=True):
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_the_transport_follows_a_redirect_only_within_its_own_origin(redirecting) -> None:  # noqa: ANN001
+    """What answers at the ComfyUI address must not send a request on to a host only this machine reaches."""
+    from argus_atlas.backends.http import UrllibTransport
+
+    base, target, seen = redirecting
+    transport = UrllibTransport(base, timeout=5)
+    assert transport.get_json("/near") == {"ok": True}
+    seen.clear()
+    for location in (target[0], "http://127.0.0.1:notaport/"):
+        target[0] = location
+        with pytest.raises(BackendError, match="GET /away returned HTTP 302"):
+            transport.get_json("/away")
+    assert [path for _port, path in seen] == ["/away", "/away"], "the other server was asked"
+
+
+def test_a_dem_mirror_may_still_redirect_to_another_host(redirecting) -> None:  # noqa: ANN001
+    import urllib.request
+
+    from argus_atlas import dem
+
+    base, _target, seen = redirecting
+    with dem._OPENER.open(urllib.request.Request(f"{base}/away"), timeout=5) as resp:
+        assert resp.status == 200
+    assert [path for _port, path in seen] == ["/away", "/here"]
+
+
 def test_a_model_that_cannot_be_read_is_a_backend_error(tmp_path: Path) -> None:
     from argus_atlas.backends.base import hash_model
 

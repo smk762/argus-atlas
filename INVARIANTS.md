@@ -30,6 +30,7 @@ argus-ci's suite-rules catalogue (smk762/argus-ci#16) instead of a test here.
 | `examples/flow.html?lock=1` sends free text (prompt, negative, denoise, steps, cfg) | `test_flow_page::test_a_locked_page_bakes_an_offered_preset_and_sends_no_free_text`, `::test_a_locked_page_with_no_preset_to_offer_refuses_to_bake` |
 | `examples/viewer.html` draws one job's layers over another's | `test_viewer_page::test_a_late_answer_never_draws_over_the_job_picked_since` |
 | A failed or interrupted bake leaves `job.json` naming a canvas or GeoTIFF that is gone | `test_bake::test_an_interrupted_stamp_leaves_no_record_of_the_old_bake`, `test_chunks::test_a_rerun_that_fails_to_stamp_keeps_the_crop_without_the_geotiff` |
+| The ComfyUI transport follows a redirect to another origin | `test_comfyui::test_the_transport_follows_a_redirect_only_within_its_own_origin` |
 | A DEM HEAD follows a redirect to `file:` or `ftp:` | `test_dem::test_tile_exists_refuses_a_redirect_off_http` |
 | A seam re-run appends another copy of its commands | `test_chunks::test_a_seam_rerun_keeps_one_set_of_seam_commands` |
 | Purge outside the jobs root, or of a job that is baking | `test_server::test_purge_stays_inside_the_jobs_dir`, `::test_purge_refuses_a_job_that_is_baking` |

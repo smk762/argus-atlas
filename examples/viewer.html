@@ -121,9 +121,10 @@
   ];
 
   // ---- PMTiles over a local File (range reads via Blob.slice) ----
+  let fileSeq = 0;
   class FileSource {
-    constructor(file) { this.file = file; }
-    getKey() { return "file:" + this.file.name + ":" + this.file.size; }
+    constructor(file) { this.file = file; this.id = ++fileSeq; }
+    getKey() { return `file:${this.id}:${this.file.name}:${this.file.size}:${this.file.lastModified ?? 0}`; }
     async getBytes(offset, length) {
       const data = await this.file.slice(offset, offset + length).arrayBuffer();
       return { data };
@@ -394,12 +395,17 @@
   $("opacity").addEventListener("input", applyOpacity);
   $("show-fantasy").addEventListener("change", applyOpacity);
   $("show-hillshade").addEventListener("change", applyOpacity);
+  const isInteractive = (el) =>
+    !!el && (["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(el.tagName) || !!el.isContentEditable);
+  const endPeek = () => { if (peeking) { peeking = false; applyOpacity(); } };
   window.addEventListener("keydown", (e) => {
-    if (e.code === "Space" && !e.repeat && e.target.tagName !== "INPUT") { peeking = true; applyOpacity(); e.preventDefault(); }
+    if (e.code === "Space" && !e.repeat && !isInteractive(e.target)) { peeking = true; applyOpacity(); e.preventDefault(); }
   });
   window.addEventListener("keyup", (e) => {
-    if (e.code === "Space") { peeking = false; applyOpacity(); }
+    if (e.code === "Space") endPeek();
   });
+  window.addEventListener("blur", endPeek);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) endPeek(); });
 
   // ?server=...&job=... preloads a job; ?server alone lists jobs.
   const q = new URLSearchParams(location.search);

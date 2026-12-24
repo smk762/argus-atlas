@@ -15,24 +15,32 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 
 HARNESS = r"""
 const { script, jobs, steps, labelsStatus } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-const elements = {}, held = {}, mapOn = {}, addedArchives = [];
+const elements = {}, held = {}, mapOn = {}, winOn = {}, docOn = {}, addedArchives = [];
 const element = () => {
   const on = {};
-  return { value: "", innerHTML: "", textContent: "", checked: true, disabled: false, classList: { toggle() {} },
-    addEventListener: (kind, fn) => { on[kind] = fn; }, fire: (kind) => on[kind]({ target: {} }), appendChild() {} };
+  return { value: "80", innerHTML: "", textContent: "", checked: true, disabled: false, classList: { toggle() {} },
+    addEventListener: (kind, fn) => { on[kind] = fn; }, fire: (kind, ev = { target: {} }) => on[kind](ev), appendChild() {} };
 };
 const get = (id) => (elements[id] ??= element());
 // What a step holds back answers only when a later step releases it.
 const gate = (key) => (held[key] ? held[key].promise : Promise.resolve());
-globalThis.document = { getElementById: get, createElement: element };
-globalThis.window = { addEventListener() {} };
+globalThis.document = {
+  hidden: false,
+  getElementById: get,
+  createElement: element,
+  addEventListener: (kind, fn) => { (docOn[kind] ??= []).push(fn); },
+};
+globalThis.window = {
+  addEventListener: (kind, fn) => { (winOn[kind] ??= []).push(fn); },
+};
 globalThis.location = { search: "", protocol: "http:", origin: "http://page" };
 const sources = {}, layers = [{ id: "town", type: "symbol", "source-layer": "place" }, { id: "road", type: "symbol", "source-layer": "transportation_name" }];
-const visibility = {};
+const visibility = {}, paint = {}, pmtilesKeys = [];
 class Map_ {
   on(kind, fn) { mapOn[kind] = fn; if (kind === "load") fn(); }
   once(kind, fn) { fn(); }
-  addControl() {} fitBounds() {} setPaintProperty() {}
+  addControl() {} fitBounds() {}
+  setPaintProperty(id, prop, value) { paint[`${id}:${prop}`] = value; }
   getStyle() { return { layers }; }
   getLayer(id) { return layers.find((l) => l.id === id); }
   getSource(id) { return sources[id]; }
@@ -45,8 +53,13 @@ class Map_ {
 class Control {}
 globalThis.maplibregl = { Map: Map_, NavigationControl: Control, ScaleControl: Control, addProtocol() {} };
 class PMTiles {
-  constructor(url) { this.source = { getKey: () => url }; }
-  async getHeader() { await gate("archive:" + this.source.getKey().split("/")[4]); return { minLon: 0, minLat: 0, maxLon: 1, maxLat: 1, minZoom: 1, maxZoom: 2 }; }
+  constructor(source) { this.source = typeof source === "string" ? { getKey: () => source } : source; }
+  async getHeader() {
+    const key = this.source.getKey();
+    pmtilesKeys.push(key);
+    await gate("archive:" + key.split("/")[4]);
+    return { minLon: 0, minLat: 0, maxLon: 1, maxLat: 1, minZoom: 1, maxZoom: 2 };
+  }
 }
 globalThis.pmtiles = { Protocol: class { add(a) { addedArchives.push(a.source.getKey()); } }, PMTiles };
 get("server").value = "http://atlas";
@@ -63,6 +76,7 @@ globalThis.fetch = async (url) => {
   return jobs[id] ? { ok: true, json: async () => ({ sidecar: jobs[id] }) } : { ok: false, status: 404 };
 };
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+const prevented = [];
 (async () => {
   new Function(script)();
   for (const [step, value] of steps) {
@@ -70,12 +84,24 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
     if (step === "release") held[value].release();
     if (step === "load") { get("job").value = value; get("load").fire("click"); }
     if (step === "map-error") mapOn.error({ sourceId: value, error: new Error("HTTP 404") });
+    if (step === "keydown") {
+      let flag = false;
+      const ev = { code: value.code, repeat: false, target: value.target || { tagName: "BODY" }, preventDefault() { flag = true; } };
+      for (const fn of winOn.keydown || []) fn(ev);
+      prevented.push(flag);
+    }
+    if (step === "blur") { for (const fn of winOn.blur || []) fn({}); }
+    if (step === "hide") { document.hidden = true; for (const fn of docOn.visibilitychange || []) fn({}); }
+    if (step === "open-file") {
+      const f = { name: value.name, size: value.size, lastModified: value.lastModified ?? 0, slice: () => ({ arrayBuffer: async () => new ArrayBuffer(0) }) };
+      get("file").fire("change", { target: { files: [f] } });
+    }
     await settle();
   }
   const url = (id) => { const s = sources[id]; return s ? s.url || s.data : null; };
   console.log(JSON.stringify({
     fantasy: url("atlas-fantasy"), hillshade: url("atlas-hillshade"), labels: url("atlas-labels-dots"),
-    status: get("status").textContent, visibility, addedArchives,
+    status: get("status").textContent, visibility, paint, prevented, pmtilesKeys, addedArchives,
     hillshadeOff: get("show-hillshade").disabled, labelsOff: get("show-labels").disabled }));
 })();
 """
@@ -90,7 +116,7 @@ def _job(name: str, *, hillshade: bool = True, labels: bool = True) -> dict:
     }
 
 
-def _run(jobs: dict[str, dict], *steps: tuple[str, str], labels_status: dict[str, int] | None = None) -> dict:
+def _run(jobs: dict[str, dict], *steps: tuple[str, object], labels_status: dict[str, int] | None = None) -> dict:
     script = re.findall(r"<script>(.*?)</script>", PAGE.read_text(encoding="utf-8"), re.DOTALL)[-1]
     request = json.dumps({"script": script, "jobs": jobs, "steps": steps, "labelsStatus": labels_status or {}})
     proc = subprocess.run(["node", "-e", HARNESS], input=request, capture_output=True, text=True, timeout=30)
@@ -143,3 +169,40 @@ def test_a_stale_load_does_not_register_its_archive_with_the_protocol() -> None:
     jobs = {"a": _job("a"), "b": _job("b")}
     page = _run(jobs, ("hold", "archive:a"), ("load", "a"), ("load", "b"), ("release", "archive:a"))
     assert page["addedArchives"] == ["http://atlas/jobs/b/archive"]
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        {"tagName": "BUTTON"},
+        {"tagName": "SELECT"},
+        {"tagName": "TEXTAREA"},
+        {"tagName": "DIV", "isContentEditable": True},
+    ],
+)
+def test_space_peek_ignores_interactive_controls(target: dict) -> None:
+    page = _run({"a": _job("a")}, ("load", "a"), ("keydown", {"code": "Space", "target": target}))
+    assert page["prevented"] == [False]
+    assert page["paint"]["atlas-fantasy:raster-opacity"] == pytest.approx(0.8)
+
+
+@pytest.mark.parametrize("leave", ["blur", "hide"])
+def test_space_peek_resets_when_window_loses_focus(leave: str) -> None:
+    page = _run(
+        {"a": _job("a")},
+        ("load", "a"),
+        ("keydown", {"code": "Space", "target": {"tagName": "BODY"}}),
+        (leave, None),
+    )
+    assert page["prevented"] == [True]
+    assert page["paint"]["atlas-fantasy:raster-opacity"] == pytest.approx(0.8)
+
+
+def test_reopened_local_file_with_same_name_and_size_gets_fresh_cache_key() -> None:
+    page = _run(
+        {},
+        ("open-file", {"name": "fantasy.pmtiles", "size": 4096, "lastModified": 1000}),
+        ("open-file", {"name": "fantasy.pmtiles", "size": 4096, "lastModified": 1000}),
+    )
+    assert len(page["pmtilesKeys"]) == 2
+    assert page["pmtilesKeys"][0] != page["pmtilesKeys"][1], page["pmtilesKeys"]

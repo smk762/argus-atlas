@@ -129,3 +129,20 @@ def test_cloud_bake_says_what_a_zone_move_loses() -> None:
     guide = (ROOT / "docs" / "cloud-bake.md").read_text(encoding="utf-8")
     (row,) = [line for line in guide.splitlines() if "A zone move recreates the data disk" in line]
     assert "only what was pushed" in row and "atlas-push" in row and "everything on it comes back" not in row
+
+
+def test_bake_zone_defaults_from_region() -> None:
+    variables = (ROOT / "deploy" / "gcp" / "bake" / "variables.tf").read_text(encoding="utf-8")
+    main = (ROOT / "deploy" / "gcp" / "bake" / "main.tf").read_text(encoding="utf-8")
+    outputs = (ROOT / "deploy" / "gcp" / "bake" / "outputs.tf").read_text(encoding="utf-8")
+    zone_block = variables.split('variable "zone" {', 1)[1].split("\n}\n", 1)[0]
+    assert "us-central1-a" not in zone_block and re.search(r"default\s*=\s*null\b", zone_block), zone_block
+    assert 'coalesce(var.zone, "${var.region}-a")' in main
+    assert "var.zone" not in outputs and "local.zone" in outputs
+
+
+def test_bake_vm_depends_on_r2_token_iam() -> None:
+    main = (ROOT / "deploy" / "gcp" / "bake" / "main.tf").read_text(encoding="utf-8")
+    instance = main.split('resource "google_compute_instance" "bake" {', 1)[1]
+    depends = instance.split("depends_on", 1)[1].split("]", 1)[0]
+    assert "google_secret_manager_secret_iam_member.r2_token" in depends, depends

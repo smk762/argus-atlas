@@ -26,14 +26,23 @@ class _Call:
         return self._result
 
 
+class _HttpError(Exception):
+    def __init__(self, status: int, message: str = "") -> None:
+        super().__init__(message or f"HTTP {status}")
+        self.resp = type("_Resp", (), {"status": status})()
+
+
 class _Projects:
     def __init__(self) -> None:
         self.gets: list[str] = []
         self.updates: list[str] = []
         self.fail_get: set[str] = set()
+        self.fail_errors: dict[str, Exception] = {}
 
     def getBillingInfo(self, name: str) -> _Call:  # noqa: N802 - Cloud Billing API method name
         self.gets.append(name)
+        if name in self.fail_errors:
+            return _Call(self.fail_errors[name])
         if name in self.fail_get:
             return _Call(RuntimeError(f"denied {name}"))
         return _Call({"billingEnabled": True})
@@ -189,3 +198,34 @@ def test_the_bake_script_is_never_staged_in_a_shared_directory() -> None:
 def test_shared_staging_dir_guard_catches_all_world_writable_dirs(bad: str) -> None:
     assert _uses_shared_staging_dir(bad)
     assert not _uses_shared_staging_dir('sudo install "$$HOME/atlas-bake.sh" /home/atlas/bake.sh')
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_permanent_project_error_does_not_trigger_retry_loop(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], status: int
+) -> None:
+    projects = _Projects()
+    projects.fail_errors["projects/missing"] = _HttpError(status, "not found or forbidden")
+    guard = _load(lambda *_a, **_k: _Billing(projects))
+    monkeypatch.setenv("KILL_AT", "10")
+    monkeypatch.setenv("DRY_RUN", "false")
+    monkeypatch.setenv("GUARDED_PROJECTS", "missing,bake,ops")
+    monkeypatch.setenv("OPS_PROJECT", "ops")
+    guard.stop_billing(_Event(25))
+    assert projects.updates == ["projects/bake", "projects/ops"]
+    out = capsys.readouterr().out
+    assert "ERROR: missing: permanent billing unlink failure" in out
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_transient_project_error_still_raises_for_retry(monkeypatch: pytest.MonkeyPatch, status: int) -> None:
+    projects = _Projects()
+    projects.fail_errors["projects/bake"] = _HttpError(status, "transient")
+    guard = _load(lambda *_a, **_k: _Billing(projects))
+    monkeypatch.setenv("KILL_AT", "10")
+    monkeypatch.setenv("DRY_RUN", "false")
+    monkeypatch.setenv("GUARDED_PROJECTS", "bake,ops")
+    monkeypatch.setenv("OPS_PROJECT", "ops")
+    with pytest.raises(RuntimeError, match="billing unlink failed for: bake"):
+        guard.stop_billing(_Event(25))
+    assert projects.updates == []

@@ -12,6 +12,12 @@ import functions_framework
 from googleapiclient import discovery
 
 
+def _is_permanent_error(exc: Exception) -> bool:
+    """403/404 on a specific project (inaccessible or missing) will not succeed on retry."""
+    status = getattr(getattr(exc, "resp", None), "status", None)
+    return status in (403, 404)
+
+
 @functions_framework.cloud_event
 def stop_billing(cloud_event):
     message = cloud_event.data["message"]
@@ -55,6 +61,9 @@ def stop_billing(cloud_event):
             billing.projects().updateBillingInfo(name=name, body={"billingAccountName": ""}).execute()
             print(f"{project}: billing unlinked")
         except Exception as exc:  # noqa: BLE001 - one project's API error must not skip the rest
+            if _is_permanent_error(exc):
+                print(f"ERROR: {project}: permanent billing unlink failure (not retrying): {exc}")
+                continue
             # The trigger retries (RETRY_POLICY_RETRY). Projects already unlinked no-op on the next pass.
             print(f"{project}: billing unlink failed: {exc}")
             failed.append(project)

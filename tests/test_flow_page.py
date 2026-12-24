@@ -17,7 +17,7 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 EVIL = 'x"><img src=x onerror=alert(1)>'
 
 HARNESS = r"""
-const { script, search, replies, frames } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const { script, search, replies, frames, controls } = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const elements = {}, calls = [], bodies = {};
 const element = () => {
   const on = {};
@@ -48,16 +48,25 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
 (async () => {
   new Function(script)();
   await settle();
+  if (controls) {
+    for (const [id, val] of Object.entries(controls)) get(id).value = val;
+    await get("run-controls").fire("click");
+    await settle();
+  }
   if (frames) { await get("run-bake").fire("click"); await settle(); }
   const html = Object.fromEntries(Object.entries(elements).map(([id, e]) => [id, e.innerHTML]));
-  console.log(JSON.stringify({ html, calls, bodies, bake: get("s-bake").textContent, log: get("log").children.map((c) => c.textContent), caps: get("caps").textContent }));
+  console.log(JSON.stringify({ html, calls, bodies, controlsState: get("s-controls").textContent, bake: get("s-bake").textContent, log: get("log").children.map((c) => c.textContent), caps: get("caps").textContent }));
 })();
 """
 
 
-def _run(replies: dict, *, search: str = "", frames: list[str] | None = None) -> dict:
+def _run(
+    replies: dict, *, search: str = "", frames: list[str] | None = None, controls: dict[str, str] | None = None
+) -> dict:
     script = re.findall(r"<script>(.*?)</script>", PAGE.read_text(encoding="utf-8"), re.DOTALL)[-1]
-    request = json.dumps({"script": script, "search": search, "replies": replies, "frames": frames})
+    request = json.dumps(
+        {"script": script, "search": search, "replies": replies, "frames": frames, "controls": controls}
+    )
     proc = subprocess.run(["node", "-e", HARNESS], input=request, capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)
@@ -186,3 +195,10 @@ def test_a_job_id_stays_one_path_segment_in_every_request() -> None:
     assert "POST /tiles" in page["calls"]
     asked = [call for call in page["calls"] if call.startswith("GET /jobs/")]
     assert len(asked) >= 4 and set(asked) == {f"GET {path}"}, asked
+
+
+@pytest.mark.parametrize("bad_sea", ["0,5", "sea", "NaN", "Infinity"])
+def test_non_numeric_sea_level_is_rejected_without_calling_controls(bad_sea: str) -> None:
+    page = _run(_replies(), controls={"jobid": "j1", "sealevel": bad_sea})
+    assert "POST /controls" not in page["calls"]
+    assert "sea level must be a number" in page["controlsState"]

@@ -328,6 +328,21 @@ def test_the_transport_follows_a_redirect_only_within_its_own_origin(redirecting
     assert [path for _port, path in seen] == ["/away", "/away"], "the other server was asked"
 
 
+def test_origin_preserves_explicit_port_zero() -> None:
+    import urllib.error
+    import urllib.request
+
+    from argus_atlas.backends.http import _origin, _SameOriginRedirect
+
+    assert _origin("http://host:0/") == ("http", "host", 0)
+    assert _origin("https://host:0/") == ("https", "host", 0)
+    assert _origin("http://host/") == ("http", "host", 80)
+    assert _origin("https://host/") == ("https", "host", 443)
+    req = urllib.request.Request("http://host/near")
+    with pytest.raises(urllib.error.HTTPError, match="redirect to another origin refused"):
+        _SameOriginRedirect().redirect_request(req, None, 302, "Found", {}, "http://host:0/away")
+
+
 def test_a_dem_mirror_may_still_redirect_to_another_host(redirecting) -> None:  # noqa: ANN001
     import urllib.request
 

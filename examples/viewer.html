@@ -182,9 +182,9 @@
   async function showArchive(source, name, current) {
     if (!ready) await new Promise((r) => map.once("load", r));
     const archive = new pmtiles.PMTiles(source);
-    protocol.add(archive);
     const header = await archive.getHeader();
     if (!current()) return false;
+    protocol.add(archive);
     removeLayer(FANTASY);
     map.addSource(FANTASY, {
       type: "raster",
@@ -346,13 +346,26 @@
       if (!(await showArchive(`${base}/jobs/${encodeURIComponent(jobId)}/archive`, jobId, current))) return;
       if (sidecar.controls && sidecar.controls.hillshade) showHillshade(base, jobId, sidecar.grid);
       else disableHillshade();
-      if (!sidecar.labels) clearLabels();
-      else if (!(await showLabels(`${base}/jobs/${encodeURIComponent(jobId)}/labels`, current))) return;
+      let labelsError = null;
+      if (!sidecar.labels) {
+        clearLabels();
+      } else {
+        const lres = await fetch(`${base}/jobs/${encodeURIComponent(jobId)}/labels`);
+        if (!current()) return;
+        if (!lres.ok) {
+          clearLabels();
+          labelsError = `place names not shown: GET /jobs/${jobId}/labels → ${lres.status}`;
+        } else {
+          const fc = await lres.json();
+          if (!(await showLabels(fc, current))) return;
+        }
+      }
       const b = sidecar.bake;
       if (b) status($("status").textContent + `\n${b.checkpoint.name.split("/").pop()}` +
         (b.lora ? ` + ${b.lora.name.split("/").pop()}` : "") + `, seed ${b.params.seed}, aligned=${b.aligned}`);
       const l = sidecar.labels;
-      if (l) status($("status").textContent + `\n${l.count} place name(s), ${l.cutoff}`);
+      if (labelsError) status($("status").textContent + `\n${labelsError}`, true);
+      else if (l) status($("status").textContent + `\n${l.count} place name(s), ${l.cutoff}`);
     } catch (err) {
       if (current()) status(`Load failed: ${err.message}`, true);
     }

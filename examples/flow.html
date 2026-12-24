@@ -326,12 +326,16 @@
   async function runControls() {
     const jobId = $("jobid").value.trim();
     if (!jobId) return setState("s-controls", "set a job id", "err");
+    const sea = $("sealevel").value.trim();
+    const seaLevel = sea === "" ? null : Number(sea);
+    if (seaLevel !== null && !Number.isFinite(seaLevel)) {
+      return setState("s-controls", `sea level must be a number, got "${sea}"`, "err");
+    }
     setState("s-controls", "running GDAL…");
     $("run-controls").disabled = true;
     try {
       const layers = Object.fromEntries(selectedVectors);
-      const sea = $("sealevel").value.trim();
-      const res = await api("POST", "/controls", { dem: $("dem").value, bbox: bboxText(), job_id: jobId, layers, composite: $("composite").checked, long_side: Number($("longside").value) || null, sea_level: sea === "" ? null : Number(sea) });
+      const res = await api("POST", "/controls", { dem: $("dem").value, bbox: bboxText(), job_id: jobId, layers, composite: $("composite").checked, long_side: Number($("longside").value) || null, sea_level: seaLevel });
       showJob(res.sidecar || (await api("GET", `/jobs/${encodeURIComponent(jobId)}`)).sidecar);
       await connect();
     } catch (err) {

@@ -461,12 +461,30 @@ def test_weights_are_mounted_read_only_and_never_copied_into_the_image() -> None
     assert "data/*/*" in ignored  # ./data/models, the default models mount, stays out of `COPY . .`
 
 
+_COMPOSE_USER_RE = re.compile(r"^\$\{UID:-([^}]+)\}:\$\{GID:-([^}]+)\}$")
+
+
+def _compose_user_is_non_root(user: str) -> bool:
+    match = _COMPOSE_USER_RE.fullmatch(user)
+    if not match:
+        return False
+    uid_default, gid_default = match.group(1), match.group(2)
+    return uid_default.isdigit() and int(uid_default) > 0 and gid_default.isdigit() and int(gid_default) > 0
+
+
 def test_compose_never_runs_as_root_on_the_mounts() -> None:
     services = _compose()["services"]
     for name in ("atlas", "serve", "test"):
         user = str(services[name].get("user", ""))
-        assert user.startswith("${UID") and ":${GID" in user, (name, user)
+        assert _compose_user_is_non_root(user), (name, user)
     assert services["test"]["environment"]["PYTHONDONTWRITEBYTECODE"] == "1"
+
+
+def test_compose_user_guard_rejects_root_fallbacks() -> None:
+    assert _compose_user_is_non_root("${UID:-1000}:${GID:-1000}")
+    assert not _compose_user_is_non_root("${UID:-0}:${GID:-0}")
+    assert not _compose_user_is_non_root("${UID:-0}:${GID:-1000}")
+    assert not _compose_user_is_non_root("${UID:-root}:${GID:-root}")
 
 
 def _final_stage_user(dockerfile: str) -> str | None:
@@ -541,6 +559,42 @@ def test_a_testpypi_failure_does_not_withhold_the_github_release() -> None:
 def test_the_fork_pr_gap_in_the_name_check_is_written_down() -> None:
     text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     assert "before merging a fork PR, run" in text and "pytest tests/test_rules.py -k opsec" in text
+
+
+def test_terraform_json_tfvars_are_ignored() -> None:
+    ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert "deploy/gcp/**/*.tfvars.json" in ignored
+
+
+def test_first_bake_does_not_pass_civitai_token_inline() -> None:
+    text = (ROOT / "docs" / "your-first-bake.md").read_text(encoding="utf-8")
+    assert "CIVITAI_TOKEN=..." not in text
+    assert "read -rs" in text and "export CIVITAI_TOKEN" in text
+
+
+def test_opsec_denylist_is_never_exposed_to_pr_test_job() -> None:
+    jobs = _workflow("ci.yml")["jobs"]
+    assert "OPSEC_DENYLIST" not in (jobs["test"].get("env") or {})
+    secret_jobs = [name for name, job in jobs.items() if "OPSEC_DENYLIST" in (job.get("env") or {})]
+    assert secret_jobs, "OPSEC_DENYLIST check must still run on trusted pushes"
+    for name in secret_jobs:
+        assert jobs[name].get("if") == "github.event_name == 'push'", name
+
+
+def test_release_checks_image_health_before_pushing() -> None:
+    steps = _workflow("release.yml")["jobs"]["publish-image"]["steps"]
+    load_idx = next(
+        i
+        for i, s in enumerate(steps)
+        if s.get("uses", "").startswith("docker/build-push-action@") and s.get("with", {}).get("load") is True
+    )
+    check_idx = next(i for i, s in enumerate(steps) if "/health" in s.get("name", ""))
+    push_idx = next(
+        i
+        for i, s in enumerate(steps)
+        if s.get("uses", "").startswith("docker/build-push-action@") and s.get("with", {}).get("push") is True
+    )
+    assert load_idx < check_idx < push_idx, (load_idx, check_idx, push_idx)
 
 
 # --- The suite can find the service: discovery labels, and a suite file that is optional --------------------------

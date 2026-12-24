@@ -333,9 +333,11 @@ def test_a_multipart_body_parses_back_to_its_fields_filename_and_bytes(
 @given(st.text(max_size=40))
 @example('"\r\n')
 @example("%22")
+@example('100%"\r\n%0A')
 def test_quoted_leaves_nothing_that_ends_a_quoted_parameter(value: str) -> None:
     quoted = _quoted(value)
     assert not set(quoted) & set('"\r\n')
-    assert quoted.replace("%0A", "\n").replace("%0D", "\r").replace("%22", '"') == value or "%" in value
+    expected = "".join({"\n": "%0A", "\r": "%0D", '"': "%22"}.get(ch, ch) for ch in value)
+    assert quoted == expected
     if not set(value) & set('"\r\n'):
         assert quoted == value

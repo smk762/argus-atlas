@@ -177,11 +177,27 @@ def test_a_fractional_credit_reaches_the_budget_as_units_and_nanos() -> None:
     assert nanos[1].strip() == "floor((var.credit_amount - floor(var.credit_amount)) * 1000000000 + 0.5)", nanos[1]
 
 
+_SHARED_DIR_RE = re.compile(
+    r"(?:^|[\s\"'=:/])(?:/tmp|/var/tmp|/dev/shm)(?:/|$|[\s\"':;])"  # noqa: S108 - refused paths, never opened
+)
+
+
+def _uses_shared_staging_dir(line: str) -> bool:
+    return bool(_SHARED_DIR_RE.search(line))
+
+
 def test_the_bake_script_is_never_staged_in_a_shared_directory() -> None:
     makefile = (_ROOT / "deploy" / "gcp" / "bake" / "Makefile").read_text(encoding="utf-8")
     recipe = [line for line in makefile.splitlines() if line.startswith("\t") and "bake.sh" in line]
-    assert any("compute scp" in line for line in recipe) and any("sudo install" in line for line in recipe)
-    assert not [line for line in recipe if "/tmp" in line]  # noqa: S108 - the path is refused here, never opened
+    assert any("compute scp" in line and "$(VM):atlas-bake.sh" in line for line in recipe)
+    assert any("sudo install" in line and '"$$HOME/atlas-bake.sh"' in line for line in recipe)
+    assert not [line for line in recipe if _uses_shared_staging_dir(line)]
+
+
+@pytest.mark.parametrize("bad", ["scp x vm:/tmp/bake.sh", "scp x vm:/var/tmp/bake.sh", "scp x vm:/dev/shm/bake.sh"])
+def test_shared_staging_dir_guard_catches_all_world_writable_dirs(bad: str) -> None:
+    assert _uses_shared_staging_dir(bad)
+    assert not _uses_shared_staging_dir('sudo install "$$HOME/atlas-bake.sh" /home/atlas/bake.sh')
 
 
 @pytest.mark.parametrize("status", [403, 404])

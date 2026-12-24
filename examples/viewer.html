@@ -147,6 +147,14 @@
   const LABELS = "atlas-labels", LABEL_DOTS = "atlas-labels-dots";
   let ready = false, peeking = false;
   map.on("load", () => { ready = true; });
+  // Counts the loads started. Each one checks after every await that it is still the last, and stops if it isn't:
+  // an answer that comes in late must not draw over the job picked since.
+  let loads = 0;
+  map.on("error", (e) => {
+    if (e.sourceId !== HILLSHADE) { console.error(e.error); return; }
+    disableHillshade();
+    status($("status").textContent + `\nhillshade not shown: ${e.error ? e.error.message : "it did not load"}`, true);
+  });
 
   function removeLayer(id) {
     if (map.getLayer(id)) map.removeLayer(id);
@@ -170,11 +178,13 @@
     return layer ? layer.id : undefined;
   }
 
-  async function showArchive(source, name) {
+  // False if another load started while this one waited; nothing is drawn then.
+  async function showArchive(source, name, current) {
     if (!ready) await new Promise((r) => map.once("load", r));
     const archive = new pmtiles.PMTiles(source);
     protocol.add(archive);
     const header = await archive.getHeader();
+    if (!current()) return false;
     removeLayer(FANTASY);
     map.addSource(FANTASY, {
       type: "raster",
@@ -191,7 +201,12 @@
     applyOpacity();
     status(`${name}: zoom ${header.minZoom}–${header.maxZoom}, ` +
       `${header.minLon.toFixed(3)},${header.minLat.toFixed(3)} → ${header.maxLon.toFixed(3)},${header.maxLat.toFixed(3)}`);
-    return header;
+    return true;
+  }
+
+  function disableHillshade() {
+    removeLayer(HILLSHADE);
+    $("show-hillshade").disabled = true; $("show-hillshade").checked = false;
   }
 
   function showHillshade(base, jobId, grid) {
@@ -233,11 +248,13 @@
     if (map.getLayer(LABELS)) map.removeLayer(LABELS);
     removeLayer(LABEL_DOTS);
     $("show-labels").disabled = true;
+    applyLabels();  // the basemap's own place names come back
   }
 
   // data: a GeoJSON object or a URL to one. Features carry name, rank (lower = more important) and kind.
-  async function showLabels(data) {
+  async function showLabels(data, current) {
     if (!ready) await new Promise((r) => map.once("load", r));
+    if (!current()) return false;
     clearLabels();
     map.addSource(LABEL_DOTS, { type: "geojson", data, attribution: "place names: argus-atlas labels" });
     map.addLayer({
@@ -259,6 +276,7 @@
     });
     $("show-labels").disabled = false;
     applyLabels();
+    return true;
   }
 
   function featuresBounds(fc) {
@@ -271,9 +289,10 @@
 
   async function loadLabelsFile(file) {
     if (!file) return;
+    const load = loads, current = () => load === loads;  // joins the raster on the map; a new one drops it
     try {
       const fc = JSON.parse(await file.text());
-      await showLabels(fc);
+      if (!(await showLabels(fc, current))) return;
       const n = (fc.features || []).length;
       // Nothing draped yet: frame the names themselves.
       const bounds = featuresBounds(fc);
@@ -318,35 +337,37 @@
   async function loadJob() {
     const base = serverBase(), jobId = $("job").value;
     if (!jobId) return;
+    const load = ++loads, current = () => load === loads;
     status(`Loading ${jobId}…`);
     try {
       const res = await fetch(`${base}/jobs/${encodeURIComponent(jobId)}`);
       if (!res.ok) throw new Error(`GET /jobs/${jobId} → ${res.status}`);
       const { sidecar } = await res.json();
-      await showArchive(`${base}/jobs/${encodeURIComponent(jobId)}/archive`, jobId);
-      showHillshade(base, jobId, sidecar.grid);
-      if (sidecar.labels) await showLabels(`${base}/jobs/${encodeURIComponent(jobId)}/labels`);
-      else clearLabels();
+      if (!(await showArchive(`${base}/jobs/${encodeURIComponent(jobId)}/archive`, jobId, current))) return;
+      if (sidecar.controls && sidecar.controls.hillshade) showHillshade(base, jobId, sidecar.grid);
+      else disableHillshade();
+      if (!sidecar.labels) clearLabels();
+      else if (!(await showLabels(`${base}/jobs/${encodeURIComponent(jobId)}/labels`, current))) return;
       const b = sidecar.bake;
       if (b) status($("status").textContent + `\n${b.checkpoint.name.split("/").pop()}` +
         (b.lora ? ` + ${b.lora.name.split("/").pop()}` : "") + `, seed ${b.params.seed}, aligned=${b.aligned}`);
       const l = sidecar.labels;
       if (l) status($("status").textContent + `\n${l.count} place name(s), ${l.cutoff}`);
     } catch (err) {
-      status(`Load failed: ${err.message}`, true);
+      if (current()) status(`Load failed: ${err.message}`, true);
     }
   }
 
   async function loadFile(file) {
     if (!file) return;
+    const load = ++loads, current = () => load === loads;
     status(`Opening ${file.name}…`);
     try {
-      removeLayer(HILLSHADE);
-      $("show-hillshade").disabled = true; $("show-hillshade").checked = false;
+      disableHillshade();
       clearLabels(); $("labels-file").value = "";  // a server job's names do not belong on another raster
-      await showArchive(new FileSource(file), file.name);
+      await showArchive(new FileSource(file), file.name, current);
     } catch (err) {
-      status(`Cannot open ${file.name}: ${err.message}`, true);
+      if (current()) status(`Cannot open ${file.name}: ${err.message}`, true);
     }
   }
 

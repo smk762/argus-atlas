@@ -18,6 +18,9 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
   fails keeps its published crop without naming that file (#148).
 - `examples/viewer.html` suggests a usable CORS origin when it is opened from disk, and a server command that shares
   only `examples/`, on loopback (#148).
+- `examples/viewer.html` never draws a slow answer over the job picked since, brings the basemap's place names back when
+  a job has none of its own, and turns the hillshade control off (saying why) when the preview does not load.
+- `examples/flow.html?lock=1` never sends the free-text fields, and refuses to bake when it has no preset to offer.
 - The ComfyUI transport follows a redirect only within the configured origin (same scheme, host and port), so what
   answers there cannot send a request on to another host. Point `COMFYUI_BASE_URL` at the final address.
 

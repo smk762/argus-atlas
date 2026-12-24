@@ -17,7 +17,7 @@ EVIL = 'x"><img src=x onerror=alert(1)>'
 
 HARNESS = r"""
 const { script, search, replies, frames } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-const elements = {}, calls = [];
+const elements = {}, calls = [], bodies = {};
 const element = () => {
   const on = {};
   return { value: "", innerHTML: "", textContent: "", style: {}, dataset: {}, children: [], checked: false, tagName: "DIV",
@@ -36,6 +36,7 @@ get("server").value = "http://atlas";
 globalThis.fetch = async (url, options = {}) => {
   const path = url.slice(get("server").value.length);
   calls.push(`${options.method || "GET"} ${path}`);
+  if (options.body) bodies[path] = JSON.parse(options.body);
   if (path === "/bake/stream") {
     const chunks = frames.map((f) => new TextEncoder().encode(f));
     return { ok: true, body: { getReader: () => ({ read: async () => (chunks.length ? { value: chunks.shift(), done: false } : { done: true }) }) } };
@@ -48,7 +49,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) 
   await settle();
   if (frames) { await get("run-bake").fire("click"); await settle(); }
   const html = Object.fromEntries(Object.entries(elements).map(([id, e]) => [id, e.innerHTML]));
-  console.log(JSON.stringify({ html, calls, log: get("log").children.map((c) => c.textContent), caps: get("caps").textContent }));
+  console.log(JSON.stringify({ html, calls, bodies, bake: get("s-bake").textContent, log: get("log").children.map((c) => c.textContent), caps: get("caps").textContent }));
 })();
 """
 
@@ -114,3 +115,42 @@ def test_the_last_frame_counts_with_or_without_its_newline(end: str) -> None:
     page = _run(_replies(), search="?job=j", frames=frames)
     assert page["log"] == ["[generate] painting", "[done] aligned"]
     assert "POST /tiles" in page["calls"], "a finished bake goes on to the tiles"
+
+
+def _preset(name: str, *, recommended: bool) -> dict:
+    words = {"prompt": f"{name} prompt", "negative": "", "title": name, "blurb": ""}
+    return {"name": name, "recommended": recommended, "denoise": 0.5, "cfg": 6, "steps": 30, **words}
+
+
+FREE_TEXT = {"prompt", "negative", "denoise", "steps", "cfg"}
+DONE = ['{"type": "done", "message": "aligned"}\n']
+
+
+def test_a_locked_page_bakes_an_offered_preset_and_sends_no_free_text() -> None:
+    # The first preset is not one the locked menu offers.
+    presets = {"presets": [_preset("draft", recommended=False), _preset("antique", recommended=True)]}
+    page = _run(_replies(**{"/presets": presets}), search="?job=j&lock=1", frames=DONE)
+    body = page["bodies"]["/bake/stream"]
+    assert body["preset"] == "antique" and not FREE_TEXT & set(body), body
+
+
+@pytest.mark.parametrize("presets", [[], [_preset("draft", recommended=False)]])
+def test_a_locked_page_with_no_preset_to_offer_refuses_to_bake(presets: list[dict]) -> None:
+    page = _run(_replies(**{"/presets": {"presets": presets}}), search="?job=j&lock=1", frames=DONE)
+    assert "/bake/stream" not in page["bodies"] and page["bake"] == "pick a preset first"
+    assert "Cannot reach" not in page["caps"], "a server with nothing to offer is still reached"
+
+
+def test_an_unlocked_page_still_sends_the_free_text() -> None:
+    page = _run(_replies(), search="?job=j", frames=DONE)
+    assert set(page["bodies"]["/bake/stream"]) >= FREE_TEXT
+
+
+def test_a_job_id_stays_one_path_segment_in_every_request() -> None:
+    odd = "a/b?c#d"
+    path = "/jobs/a%2Fb%3Fc%23d"
+    replies = _replies(**{"/jobs": {"jobs": [{"job_id": odd, "status": "baked"}]}, path: {"sidecar": _job(odd)}})
+    page = _run(replies, search="?job=a%2Fb%3Fc%23d", frames=DONE)
+    assert "POST /tiles" in page["calls"]
+    asked = [call for call in page["calls"] if call.startswith("GET /jobs/")]
+    assert len(asked) >= 4 and set(asked) == {f"GET {path}"}, asked

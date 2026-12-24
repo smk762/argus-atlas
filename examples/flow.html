@@ -269,7 +269,7 @@
       const keep = $("preset").value;
       const shown = locked ? presets.filter((p) => p.recommended) : [...presets].sort((a, b) => Number(b.recommended) - Number(a.recommended));
       $("preset").innerHTML = (locked ? "" : '<option value="">— custom (free text below) —</option>') + shown.map((p) => `<option value="${esc(p.name)}">${p.recommended ? "" : "· "}${esc(p.title)} (${esc(p.name)})</option>`).join("");
-      $("preset").value = keep && presets.some((p) => p.name === keep) ? keep : (locked ? presets[0].name : "");
+      $("preset").value = keep && shown.some((p) => p.name === keep) ? keep : (locked && shown.length ? shown[0].name : "");
       applyPreset();
       const jobs = (await api("GET", "/jobs")).jobs;
       const flag = (on, label) => `<span class="flag ${on ? "on" : "off"}">${label} ${on ? "on" : "off"}</span>`;
@@ -281,7 +281,7 @@
       $("osm-hint").textContent = caps.osm_allowed ? "Writes <DEM dir>/osm/<job id>/ and ticks the layers below." : "Server fetch is off (ARGUS_ATLAS_ALLOW_OSM=1 enables it); run `argus-atlas osm` and pick the files below.";
       $("run-controls").disabled = !inputs.dems.length;
       $("existing").innerHTML = '<option value="">—</option>' + jobs.map((j) => `<option value="${esc(j.job_id)}">${esc(j.job_id)} (${esc(j.status)})</option>`).join("");
-      if (!caps.read_only) { const last = jobs.find((j) => j.status !== "controls"); if (last && !$("checkpoint").value) { try { $("checkpoint").value = (await api("GET", `/jobs/${last.job_id}`)).sidecar.bake.checkpoint.name; } catch {} } }
+      if (!caps.read_only) { const last = jobs.find((j) => j.status !== "controls"); if (last && !$("checkpoint").value) { try { $("checkpoint").value = (await api("GET", `/jobs/${encodeURIComponent(last.job_id)}`)).sidecar.bake.checkpoint.name; } catch {} } }
     } catch (err) {
       $("caps").textContent = `Cannot reach ${serverBase()}: ${err.message}`;
     }
@@ -332,7 +332,7 @@
       const layers = Object.fromEntries(selectedVectors);
       const sea = $("sealevel").value.trim();
       const res = await api("POST", "/controls", { dem: $("dem").value, bbox: bboxText(), job_id: jobId, layers, composite: $("composite").checked, long_side: Number($("longside").value) || null, sea_level: sea === "" ? null : Number(sea) });
-      showJob(res.sidecar || (await api("GET", `/jobs/${jobId}`)).sidecar);
+      showJob(res.sidecar || (await api("GET", `/jobs/${encodeURIComponent(jobId)}`)).sidecar);
       await connect();
     } catch (err) {
       setState("s-controls", err.message, "err");
@@ -341,13 +341,14 @@
 
   async function runBake() {
     if (!job) return;
+    const preset = $("preset").value || null;
+    if (locked && !preset) return setState("s-bake", "pick a preset first", "err");
     $("log").innerHTML = ""; setState("s-bake", "baking…");
     $("run-bake").disabled = true;
-    const preset = $("preset").value || null;
     const body = {
       job_id: job.job_id, checkpoint: $("checkpoint").value.trim(), preset, seed: Number($("seed").value),
       lora: $("lora").value.trim() || null, lora_weight: Number($("loraw").value),
-      ...(locked && preset ? {} : {
+      ...(locked ? {} : {
         prompt: $("prompt").value, negative: $("negative").value,
         denoise: Number($("denoise").value), steps: Number($("steps").value), cfg: Number($("cfg").value),
       }),
@@ -369,7 +370,7 @@
         let nl; while ((nl = buf.indexOf("\n")) >= 0) { frame(buf.slice(0, nl)); buf = buf.slice(nl + 1); }
       }
       frame(buf + dec.decode());  // the last frame may come without its newline
-      showJob((await api("GET", `/jobs/${job.job_id}`)).sidecar);
+      showJob((await api("GET", `/jobs/${encodeURIComponent(job.job_id)}`)).sidecar);
       if (finished && job.bake && job.bake.aligned) { await runTiles(); }
     } catch (err) {
       logLine(err.message, "err"); setState("s-bake", err.message, "err");
@@ -381,7 +382,7 @@
     setState("s-tiles", "cutting tiles…"); $("run-tiles").disabled = true;
     try {
       await api("POST", "/tiles", { job_id: job.job_id });
-      showJob((await api("GET", `/jobs/${job.job_id}`)).sidecar);
+      showJob((await api("GET", `/jobs/${encodeURIComponent(job.job_id)}`)).sidecar);
       await drape(job.job_id);
     } catch (err) { setState("s-tiles", err.message, "err"); }
     finally { $("run-tiles").disabled = !(job && job.bake && job.bake.aligned); }
@@ -395,7 +396,7 @@
   $("drape").addEventListener("click", () => job && drape(job.job_id));
   $("existing").addEventListener("change", async () => {
     const id = $("existing").value; if (!id) return;
-    try { showJob((await api("GET", `/jobs/${id}`)).sidecar); if (job.tiles) await drape(id); } catch (err) { setState("s-controls", err.message, "err"); }
+    try { showJob((await api("GET", `/jobs/${encodeURIComponent(id)}`)).sidecar); if (job.tiles) await drape(id); } catch (err) { setState("s-controls", err.message, "err"); }
   });
 
   const q = new URLSearchParams(location.search);

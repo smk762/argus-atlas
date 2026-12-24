@@ -27,6 +27,8 @@ argus-ci's suite-rules catalogue (smk762/argus-ci#16) instead of a test here.
 | A guide opens CORS to every origin (`*`), or turns on the write flags without saying they have no login | `test_rules::test_no_guide_opens_cors_to_every_origin`, `::test_the_browser_guides_say_the_write_flags_have_no_login` |
 | A guide serves the whole checkout (`.env` included), or serves it to the network | `test_rules::test_every_http_server_in_a_guide_is_loopback_and_examples_only` |
 | `examples/flow.html` shows a server's value, or an address from its link, as markup | `test_flow_page::test_names_from_the_server_are_shown_as_text`, `::test_a_server_address_from_the_link_cannot_add_markup` |
+| `examples/flow.html?lock=1` sends free text (prompt, negative, denoise, steps, cfg) | `test_flow_page::test_a_locked_page_bakes_an_offered_preset_and_sends_no_free_text`, `::test_a_locked_page_with_no_preset_to_offer_refuses_to_bake` |
+| `examples/viewer.html` draws one job's layers over another's | `test_viewer_page::test_a_late_answer_never_draws_over_the_job_picked_since` |
 | A failed or interrupted bake leaves `job.json` naming a canvas or GeoTIFF that is gone | `test_bake::test_an_interrupted_stamp_leaves_no_record_of_the_old_bake`, `test_chunks::test_a_rerun_that_fails_to_stamp_keeps_the_crop_without_the_geotiff` |
 | The ComfyUI transport follows a redirect to another origin | `test_comfyui::test_the_transport_follows_a_redirect_only_within_its_own_origin` |
 | A DEM HEAD follows a redirect to `file:` or `ftp:` | `test_dem::test_tile_exists_refuses_a_redirect_off_http` |

@@ -162,11 +162,14 @@ def test_a_fractional_credit_reaches_the_budget_as_units_and_nanos() -> None:
     main = (_ROOT / "deploy" / "gcp" / "budget-guard" / "main.tf").read_text(encoding="utf-8")
     amount = main.split("specified_amount {", 1)[1].split("}", 1)[0]
     assert re.search(r"units\s*=\s*tostring\(floor\(var\.credit_amount\)\)", amount), amount
-    assert re.search(r"nanos\s*=.*var\.credit_amount - floor\(var\.credit_amount\)", amount), amount
+    # Billing's Money takes nanos as a whole number of billionths: scaled and rounded, not the bare fraction.
+    nanos = re.search(r"nanos\s*=\s*(.+)", amount)
+    assert nanos, amount
+    assert nanos[1].strip() == "floor((var.credit_amount - floor(var.credit_amount)) * 1000000000 + 0.5)", nanos[1]
 
 
 def test_the_bake_script_is_never_staged_in_a_shared_directory() -> None:
     makefile = (_ROOT / "deploy" / "gcp" / "bake" / "Makefile").read_text(encoding="utf-8")
     recipe = [line for line in makefile.splitlines() if line.startswith("\t") and "bake.sh" in line]
     assert any("compute scp" in line for line in recipe) and any("sudo install" in line for line in recipe)
-    assert not [line for line in recipe if "/tmp" in line]
+    assert not [line for line in recipe if "/tmp" in line]  # noqa: S108 - the path is refused here, never opened

@@ -147,8 +147,11 @@ def test_resolve_under_root_stays_under_the_root_or_raises_atlas_error(tmp_path:
         return
     joined = candidate if os.path.isabs(candidate) else os.path.join(real_root, candidate)
     want = _realpath(joined)
-    if _loops(joined) or _loops(want):
-        return  # refused before Python 3.13, the unresolved (in-root) path after: both are safe
+    if _loops(want):
+        assert got is None, f"{candidate!r} ends in a symlink loop, so {got} still holds an unfollowed link"
+        return
+    if _loops(joined):
+        return  # the loop is crossed and left again (loop/../a): the OS refuses the path, so either answer is safe
     if os.path.commonpath([real_root, want]) == real_root:
         assert got == Path(want), candidate
     else:
@@ -221,16 +224,18 @@ def test_the_overpass_filter_matches_exactly_the_tag_and_values(
 @given(tokens, st.none() | st.lists(tokens, min_size=1, max_size=5), st.lists(tokens, max_size=8))
 @example("name:en", None, ["x"])
 @example("a-b", ["x", "X"], ["x ", "y"])
+@example("id", ["x"], ["y"])  # the row key's own name must not collide with the tag's
+@example("ID", None, ["y"])
 def test_the_sql_filter_selects_exactly_the_tag_and_values(
     tag: str, values: list[str] | None, others: list[str]
 ) -> None:
-    # SQLite reads the filter (OGR's -where takes the same quoted identifiers and string literals). A second
-    # column that differs from the tag only by case would be the same column to SQLite, so it is left out.
+    # SQLite reads the filter (OGR's -where takes the same quoted identifiers and string literals). The tag is the
+    # only named column: any other could be the same column to SQLite, which ignores case.
     db = sqlite3.connect(":memory:")
     try:
-        db.execute(f'CREATE TABLE t (id INTEGER PRIMARY KEY, "{tag}" TEXT)')
+        db.execute(f'CREATE TABLE t ("{tag}" TEXT)')
         rows = [None, *sorted(set(values or []) | set(others) | {v + "x" for v in values or []})]
-        db.executemany("INSERT INTO t VALUES (?, ?)", list(enumerate(rows)))
+        db.executemany("INSERT INTO t VALUES (?)", [(row,) for row in rows])
         got = [value for (value,) in db.execute(f'SELECT "{tag}" FROM t WHERE {_sql_filter(tag, values)}')]
     finally:
         db.close()

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 import urllib.error
 import urllib.request
 from datetime import UTC, datetime
@@ -48,6 +49,9 @@ ATTRIBUTION = (
 MAX_TILES = 16
 # Copernicus omits tiles that are all ocean and puts the sea at 0 m, so a missing tile allowed in is filled with 0.
 SEA_LEVEL = 0.0
+_NO_HEAD = frozenset({405, 501})  # the source does not do HEAD: ask with a one-byte GET instead
+_TRANSIENT = frozenset({429, 500, 502, 503, 504})
+_RETRY_WAITS = (1.0, 3.0)  # seconds before each further try at a transient answer
 _SNAP_EPS = 1e-6  # of a pixel: absorbs float noise when a bbox edge already lies on the lattice
 
 
@@ -88,20 +92,32 @@ def tile_location(source: str, key: str) -> str:
 
 
 def tile_exists(source: str, key: str, *, timeout: float = 30.0) -> bool:
-    """Whether the source has *key*. A 403/404 is "no such tile"; anything else is an error, not a gap."""
+    """Whether the source has *key*. A 403/404 is "no such tile"; anything else is an error, not a gap.
+
+    A source that refuses HEAD is asked with GET, and a transient answer (429, 5xx) is tried again, so neither
+    ends a fetch of many tiles by itself.
+    """
     if not _is_url(source):
         return Path(tile_location(source, key)).is_file()
     url = tile_location(source, key).removeprefix("/vsicurl/")
     req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
-    try:
-        with _OPENER.open(req, timeout=timeout):
-            return True
-    except urllib.error.HTTPError as exc:
-        if exc.code in (403, 404):
-            return False
-        raise DemSourceError(f"DEM source {source} answered HTTP {exc.code} for {key}") from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise DemSourceError(f"DEM source {source} unreachable: {exc}") from exc
+    waits = list(_RETRY_WAITS)
+    while True:
+        try:
+            with _OPENER.open(req, timeout=timeout):
+                return True
+        except urllib.error.HTTPError as exc:
+            if exc.code in (403, 404):
+                return False
+            if exc.code in _NO_HEAD and req.get_method() == "HEAD":
+                req.method = "GET"
+                req.add_header("Range", "bytes=0-0")  # a source that ignores it still isn't read past the headers
+                continue
+            if exc.code not in _TRANSIENT or not waits:
+                raise DemSourceError(f"DEM source {source} answered HTTP {exc.code} for {key}") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise DemSourceError(f"DEM source {source} unreachable: {exc}") from exc
+        time.sleep(waits.pop(0))
 
 
 def snap_inward(bbox: BBox, origin: tuple[float, float], res: tuple[float, float]) -> tuple[float, float, float, float]:

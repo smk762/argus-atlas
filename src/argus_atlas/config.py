@@ -177,15 +177,18 @@ def dem_source(override: str | None = None) -> str:
 
 
 def _resolved(path: Path) -> Path:
-    """*path* with every symlink followed.
+    """*path* with every symlink followed, or ``OSError`` (``ELOOP``) where a loop leaves one that can't be.
 
-    Before Python 3.13 ``Path.resolve`` gives up at a symlink loop and returns the rest of the path as
-    written, links and all. Resolving what came back, until it stops changing, follows those too, so the
-    caller checks where the path really leads.
+    ``Path.resolve`` gives up at a symlink loop and returns the rest of the path as written, links and all.
+    Resolving what came back, until it stops changing, follows those too, so the caller checks where the path
+    really leads. A path that ends in the loop itself settles with the link still in it: before Python 3.13
+    ``resolve`` raises there, from 3.13 it doesn't, so that is checked here.
     """
     for _ in range(_MAX_RESOLVE_PASSES):
         again = path.resolve()
         if again == path:
+            if any(os.path.islink(p) for p in (path, *path.parents)):
+                raise OSError(errno.ELOOP, "symlink loop", str(path))
             return path
         path = again
     raise OSError(errno.ELOOP, "path does not settle", str(path))

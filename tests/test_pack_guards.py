@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -42,13 +44,40 @@ def test_env_variants_are_ignored_and_the_example_is_kept() -> None:
         assert kept.returncode == 1
 
 
-def test_publish_without_src_copies_every_job() -> None:
+def test_publish_without_src_copies_every_job(tmp_path: Path) -> None:
     makefile = (ROOT / "deploy" / "gcp" / "bake" / "Makefile").read_text(encoding="utf-8")
     docs = (ROOT / "docs" / "cloud-bake.md").read_text(encoding="utf-8")
     assert "SRC    ?= antique" not in makefile
     publish = makefile.split("\npublish:\n", 1)[1]
     assert 'atlas-publish "$(SRC)" "$(PREFIX)"' in publish
     assert "make publish                                    # every job" in docs
+
+    # The VM's atlas-publish itself, with the arguments that recipe gives it when SRC and PREFIX are unset.
+    template = (ROOT / "deploy" / "gcp" / "bake" / "startup.sh.tftpl").read_text(encoding="utf-8")
+    script = template.split("cat > /usr/local/bin/atlas-publish <<'EOF'\n", 1)[1].split("\nEOF\n", 1)[0]
+    values = {"token_secret": "s", "account_id": "a", "bucket": "maps"}
+    script = re.sub(r"(?<!\$)\$\{publish_r2\.(\w+)\}", lambda m: values[m[1]], script).replace("$${", "${")
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    for name, body in {
+        "gcloud": "echo token",
+        "curl": 'echo \'{"result": {"id": "key"}}\'',
+        "rclone": 'printf "%s\\n" "$@"',
+    }.items():
+        (stubs / name).write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+        (stubs / name).chmod(0o755)
+
+    def copied(*args: str) -> list[str]:
+        env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}"}
+        run = subprocess.run(
+            ["bash", "-c", script, "atlas-publish", *args], env=env, capture_output=True, text=True, timeout=30
+        )
+        assert run.returncode == 0, run.stderr
+        return run.stdout.splitlines()[:3]
+
+    assert copied("", "") == ["copy", "/mnt/data/atlas/jobs/", "r2:maps/"]
+    assert copied("antique", "") == ["copy", "/mnt/data/atlas/jobs/antique", "r2:maps/antique"]
+    assert copied("antique", "old") == ["copy", "/mnt/data/atlas/jobs/antique", "r2:maps/old"]
 
 
 def test_budget_guard_grants_pubsub_and_checks_kill_at() -> None:

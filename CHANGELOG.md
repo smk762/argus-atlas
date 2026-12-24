@@ -18,6 +18,12 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
   fails keeps its published crop without naming that file (#148).
 - `examples/viewer.html` suggests a usable CORS origin when it is opened from disk, and a server command that shares
   only `examples/`, on loopback (#148).
+- `argus-atlas dem` asks a source that refuses `HEAD` with a one-byte `GET`, and tries a 429 or 5xx again before it
+  gives up.
+- A path that ends in a symlink loop is refused on Python 3.13 and later too, and the `.aux.xml` clean-up refuses a path
+  with no file name.
+- The docs say that tiles are bounded to the job's canvas, which can reach a little past the bbox, and where the LoRA
+  `rsync` goes on the GPU host.
 
 ## [0.7.0] - 2026-12-21
 

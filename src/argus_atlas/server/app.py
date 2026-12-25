@@ -406,9 +406,10 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         out_dir = dem_root / "osm" / request.name
         try:
-            manifest = fetch_osm(
-                bbox, out_dir, request.layers, request.zoom, url=config.overpass_url(), fetcher=osm_fetcher
-            )
+            with _claimed(f"osm:{request.name}"):
+                manifest = fetch_osm(
+                    bbox, out_dir, request.layers, request.zoom, url=config.overpass_url(), fetcher=osm_fetcher
+                )
         except gdal_ops.GdalError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except AtlasError as exc:

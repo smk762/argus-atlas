@@ -343,7 +343,7 @@ def fetch_osm(
         manifest_dst.unlink(missing_ok=True)
         extract.replace(out_dir / EXTRACT_NAME)
         for path in written.values():
-            path.replace(out_dir / path.name)
+            path.replace(safe_join(out_dir, path.name))
         for name in layers:
             if name not in written:
                 safe_join(out_dir, f"{safe_name(name, label='OSM layer')}.geojson").unlink(missing_ok=True)

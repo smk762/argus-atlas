@@ -38,6 +38,7 @@ from argus_atlas.chunks import (
     published_chunk,
     validate_chunk,
 )
+from argus_atlas.hashing import sha256_file
 from argus_atlas.jobs import load_sidecar
 from argus_atlas.mercator import bbox_to_mercator, mercator_to_bbox, tile_bounds, tiles_covering
 from argus_atlas.models import AtlasError, BBox, Grid, JobSidecar, RecipeRecord
@@ -226,16 +227,20 @@ def plan_block(
 
 
 def _layer_present(out: Path, rec: object) -> bool:
-    """Whether a manifest layer record names a file that stays inside *out*."""
+    """Whether a manifest layer record names a file that stays inside *out* and matches any recorded digest."""
     if not isinstance(rec, dict):
         return False
     rel = rec.get("path", "")
     if not isinstance(rel, str):
         return False
     try:
-        return safe_join(out, rel).is_file()
+        path = safe_join(out, rel)
     except PathRefused:
         return False
+    if not path.is_file():
+        return False
+    expected = rec.get("sha256")
+    return expected is None or (isinstance(expected, str) and sha256_file(path) == expected)
 
 
 def _manifest(path: Path) -> dict | None:

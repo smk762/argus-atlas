@@ -166,6 +166,55 @@ def test_osm_route_writes_under_dem_dir(roots: dict[str, Path]) -> None:
     assert c.post("/bake/stream", json={"job_id": "x", "checkpoint": "c"}).status_code == 403
 
 
+def test_concurrent_osm_requests_for_the_same_name_are_claimed(
+    roots: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    from argus_atlas import gdal_ops, osm
+    from argus_atlas.models import GdalCommand
+
+    started = threading.Event()
+    finish = threading.Event()
+    monkeypatch.setattr(gdal_ops, "require_gdal", lambda: None)
+
+    def fake_run(argv: list[str]) -> GdalCommand:
+        Path(argv[5]).write_text("{}")
+        return GdalCommand(tool=argv[0], argv=list(argv))
+
+    monkeypatch.setattr(osm.gdal_ops, "run", fake_run)
+
+    def slow_fetch(q: str, u: str) -> bytes:
+        started.set()
+        assert finish.wait(10)
+        return b'<?xml version="1.0"?><osm version="0.6"/>'
+
+    c = TestClient(
+        create_app(
+            jobs_dir=roots["jobs"],
+            dem_dir=roots["dem"],
+            models_dir=roots["models"],
+            allow_osm=True,
+            osm_fetcher=slow_fetch,
+        )
+    )
+    first: list[int] = []
+    t = threading.Thread(
+        target=lambda: first.append(
+            c.post("/osm", json={"name": "aoi", "bbox": "10,45,10.1,45.1", "layers": ["water"]}).status_code
+        )
+    )
+    t.start()
+    try:
+        assert started.wait(10)
+        second = c.post("/osm", json={"name": "aoi", "bbox": "20,50,20.1,50.1", "layers": ["water"]})
+        assert second.status_code == 409 and "busy" in second.json()["detail"]
+    finally:
+        finish.set()
+        t.join(10)
+    assert first == [200]
+
+
 def test_bake_stream_403_when_disabled_but_jobs_readable(client: TestClient, roots: dict[str, Path]) -> None:
     _seed_job(roots["jobs"])
     refused = client.post("/bake/stream", json={"job_id": "seeded", "checkpoint": "c"})

@@ -192,3 +192,55 @@ def test_a_layer_is_empty_below_its_min_zoom() -> None:
     preset = osm.LayerPreset("polygon", "multipolygons", {0: {"natural": ["water"]}, 10: {"natural": None}}, min_zoom=8)
     assert preset.tags_for(5) == {} and preset.tags_for(7) == {}
     assert preset.tags_for(8) == {"natural": ["water"]} and preset.tags_for(12) == {"natural": None}
+
+
+def test_failed_osm_refetch_keeps_previous_extract_and_layers_consistent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failure mid-split must not overwrite extract.osm or layer files under the previous osm.json."""
+    from argus_atlas import blocks
+    from argus_atlas.models import GdalCommand
+
+    box_a = BBox(west=10.0, south=45.0, east=11.0, north=46.0)
+    box_b = BBox(west=20.0, south=50.0, east=21.0, north=51.0)
+    sub_a = BBox(west=10.2, south=45.2, east=10.8, north=45.8)
+
+    monkeypatch.setattr(osm.gdal_ops, "require_gdal", lambda: None)
+
+    def run_for(tag: str, fail_on: str | None = None):  # noqa: ANN202
+        def fake_run(argv: list[str]) -> GdalCommand:
+            dst = Path(argv[5])
+            if fail_on and dst.name == f"{fail_on}.geojson":
+                raise osm.gdal_ops.GdalError("ogr2ogr failed on layer")
+            dst.write_text(json.dumps({"box": tag, "layer": dst.stem}))
+            return GdalCommand(tool=argv[0], argv=list(argv))
+
+        return fake_run
+
+    out = tmp_path / "osm"
+    monkeypatch.setattr(osm.gdal_ops, "run", run_for("A"))
+    monkeypatch.setattr(osm, "overpass_fetch", lambda q, u: b'<?xml version="1.0"?><osm box="A"/>')
+    manifest_a = blocks.block_osm(box_a, tmp_path, ["water", "roads"], 14, url="http://overpass.test")
+    assert manifest_a["bbox"] == box_a.as_text()
+
+    # Refetch for disjoint box_b rewrites water, then fails on roads.
+    monkeypatch.setattr(osm.gdal_ops, "run", run_for("B", fail_on="roads"))
+    monkeypatch.setattr(osm, "overpass_fetch", lambda q, u: b'<?xml version="1.0"?><osm box="B"/>')
+    with pytest.raises(osm.gdal_ops.GdalError, match="ogr2ogr failed"):
+        blocks.block_osm(box_b, tmp_path, ["water", "roads"], 14, url="http://overpass.test")
+
+    # Files on disk still match manifest_a (box A), never box B's partial write.
+    assert (out / osm.EXTRACT_NAME).read_bytes() == b'<?xml version="1.0"?><osm box="A"/>'
+    assert json.loads((out / "water.geojson").read_text()) == {"box": "A", "layer": "water"}
+    assert json.loads((out / "roads.geojson").read_text()) == {"box": "A", "layer": "roads"}
+
+    # Even if a layer file on disk were corrupted/replaced with B's bytes under A's osm.json,
+    # block_osm notices the sha256 mismatch and refetches rather than reusing B's data for sub_a.
+    reused = blocks.block_osm(sub_a, tmp_path, ["water"], 14, url="http://overpass.test")
+    assert reused["bbox"] == box_a.as_text()
+    (out / "water.geojson").write_text(json.dumps({"box": "B", "layer": "water"}))
+    monkeypatch.setattr(osm.gdal_ops, "run", run_for("A-refetched"))
+    monkeypatch.setattr(osm, "overpass_fetch", lambda q, u: b'<?xml version="1.0"?><osm box="A2"/>')
+    refetched = blocks.block_osm(sub_a, tmp_path, ["water"], 14, url="http://overpass.test")
+    assert json.loads((out / "water.geojson").read_text()) == {"box": "A-refetched", "layer": "water"}
+    assert refetched["layers"]["water"]["sha256"] != manifest_a["layers"]["water"]["sha256"]

@@ -319,3 +319,74 @@ def test_server_has_no_dem_route() -> None:
 
     paths = {getattr(r, "path", "") for r in create_app().routes}
     assert not any("dem" in p for p in paths), paths
+
+
+def test_failed_dem_refetch_keeps_previous_raster_and_manifest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failed or killed gdalwarp must not leave a partial DEM, or another bbox, under the previous dem.json.
+
+    block_dem reuses dem.tif while that manifest's box contains the request, so an in-place
+    ``-overwrite`` that dies before dem.json is rewritten would serve the wrong raster next time.
+    """
+    from argus_atlas import blocks
+    from argus_atlas.models import GdalCommand
+
+    box_a = BBox(west=10.0, south=45.0, east=10.5, north=45.5)
+    box_b = BBox(west=20.0, south=50.0, east=20.5, north=50.5)
+    sub_a = BBox(west=10.1, south=45.1, east=10.4, north=45.4)
+    source = tmp_path / "mirror"
+    for lat, lon in ((45, 10), (50, 20)):
+        key = dem.tile_key(lat, lon)
+        tile = source / key
+        tile.mkdir(parents=True)
+        (tile / f"{key}.tif").write_bytes(b"cog")
+
+    monkeypatch.setattr(dem.gdal_ops, "require_gdal", lambda: None)
+    monkeypatch.setattr(dem, "_lattice", lambda _location: ((0.0, 1.0), (0.01, 0.01)))
+    seen: list[Path] = []
+
+    def run_for(tag: str, *, fail: bool = False):  # noqa: ANN202
+        def fake_run(argv: list[str]) -> GdalCommand:
+            dst = Path(argv[-1])
+            seen.append(dst)
+            # What ``gdalwarp -overwrite`` does to its destination before it fails or is killed.
+            dst.write_bytes(b"PARTIAL-" + tag.encode())
+            if fail:
+                raise dem.gdal_ops.GdalError("gdalwarp timed out")
+            dst.write_bytes(b"COMPLETE-" + tag.encode())
+            return GdalCommand(tool=str(argv[0]), argv=[str(arg) for arg in argv])
+
+        return fake_run
+
+    inputs = tmp_path / "inputs"
+    monkeypatch.setattr(dem.gdal_ops, "run", run_for("A"))
+    out = blocks.block_dem(box_a, inputs, source=str(source))
+    assert out == inputs / "dem.tif"
+    assert out.read_bytes() == b"COMPLETE-A"
+    manifest_a = json.loads((inputs / "dem.json").read_text(encoding="utf-8"))
+    assert manifest_a["bbox"] == box_a.as_text()
+    assert manifest_a["output"]["sha256"] == sha256_file(out)
+    assert str(out) in manifest_a["commands"][0]["argv"]
+    assert not any(".dem-stage-" in arg for arg in manifest_a["commands"][0]["argv"])
+    assert seen[-1] != out  # the warp itself must not truncate the published raster
+
+    monkeypatch.setattr(dem.gdal_ops, "run", run_for("B", fail=True))
+    with pytest.raises(dem.gdal_ops.GdalError, match="gdalwarp timed out"):
+        blocks.block_dem(box_b, inputs, source=str(source))
+
+    # The partial write landed only in the stage dir, which is gone; A's pair is untouched.
+    assert seen[-1] != out and not seen[-1].exists()
+    assert list(inputs.glob(".dem-stage-*")) == []
+    assert out.read_bytes() == b"COMPLETE-A"
+    assert json.loads((inputs / "dem.json").read_text(encoding="utf-8")) == manifest_a
+
+    # A later block inside A reuses that raster, not a partial file or box B.
+    monkeypatch.setattr(dem.gdal_ops, "run", run_for("SHOULD-NOT-RUN", fail=True))
+    reused = blocks.block_dem(sub_a, inputs, source=str(source))
+    assert reused == out and reused.read_bytes() == b"COMPLETE-A"
+
+    # A dem.tif whose bytes no longer match the manifest is not reused for a box the manifest covers.
+    out.write_bytes(b"COMPLETE-B")
+    monkeypatch.setattr(dem.gdal_ops, "run", run_for("A-refetched"))
+    refetched = blocks.block_dem(sub_a, inputs, source=str(source))
+    assert refetched.read_bytes() == b"COMPLETE-A-refetched"
+    assert json.loads((inputs / "dem.json").read_text(encoding="utf-8"))["output"]["sha256"] == sha256_file(refetched)

@@ -318,3 +318,47 @@ def test_layer_present_returns_false_on_oserror(tmp_path: Path, monkeypatch: pyt
 
     result = _layer_present(tmp_path, rec)
     assert result is False
+
+
+def test_dem_matches_missing_or_unreadable_raster_is_a_mismatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A recorded sha256 with no readable raster is a mismatch, not an exception.
+
+    ``chunks`` reuses dem.tif through ``block_dem`` while ``_dem_matches`` says the
+    manifest digest still matches. A deleted dem.tif, a directory in its place, or a
+    raster ``sha256_file`` cannot read must not crash that reuse check.
+    """
+    from argus_atlas import blocks
+    from argus_atlas.blocks import _dem_matches
+
+    previous = {"output": {"path": "dem.tif", "sha256": "abc123"}}
+    assert _dem_matches(tmp_path / "missing.tif", previous) is False
+    not_a_file = tmp_path / "not-a-file"
+    not_a_file.mkdir()
+    assert _dem_matches(not_a_file, previous) is False
+
+    bbox = mercator_to_bbox(*tile_bounds(Z, X0, Y0))
+    out = tmp_path / "dem.tif"
+    out.write_bytes(b"tif")
+    (tmp_path / "dem.json").write_text(
+        json.dumps({"bbox": bbox.as_text(), "snap": "outward", "output": {"path": "dem.tif", "sha256": "abc123"}}),
+        encoding="utf-8",
+    )
+
+    def _unreadable(_path: Path) -> str:
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(blocks, "sha256_file", _unreadable)
+    assert _dem_matches(out, previous) is False
+
+    calls: list[Path] = []
+
+    def fake_dem(box, dest, **kwargs):  # noqa: ANN001, ANN003, ANN202
+        calls.append(dest)
+        dest.write_bytes(b"refetched")
+        dest.with_suffix(".json").write_text(json.dumps({"bbox": box.as_text(), "snap": "outward"}))
+
+    monkeypatch.setattr("argus_atlas.dem.fetch_dem", fake_dem)
+    assert blocks.block_dem(bbox, tmp_path, source="x") == out
+    assert calls == [out]

@@ -278,6 +278,7 @@ def _dem_matches(out: Path, previous: dict) -> bool:
 
     A manifest with no digest keeps the previous reuse rule. A recorded digest that
     does not match the file means the raster was replaced under that manifest.
+    A missing, non-file, or unreadable raster is a mismatch, not an error.
     """
     output = previous.get("output")
     if not isinstance(output, dict):
@@ -285,7 +286,12 @@ def _dem_matches(out: Path, previous: dict) -> bool:
     expected = output.get("sha256")
     if not isinstance(expected, str):
         return True
-    return sha256_file(out) == expected
+    if not out.is_file():
+        return False
+    try:
+        return sha256_file(out) == expected
+    except OSError:
+        return False
 
 
 def block_dem(

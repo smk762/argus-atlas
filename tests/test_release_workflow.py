@@ -9,9 +9,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-JOBS = yaml.safe_load(
+WORKFLOW = yaml.safe_load(
     (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-)["jobs"]
+)
+JOBS = WORKFLOW["jobs"]
 GUARD = "tag-on-branch"
 
 
@@ -33,6 +34,13 @@ def _assert_every_job_waits_for_guard(jobs: dict[str, dict]) -> None:
 
 def test_every_release_job_waits_for_the_tag_guard() -> None:
     _assert_every_job_waits_for_guard(JOBS)
+
+
+def test_id_token_write_is_scoped_to_pypi_publish_jobs() -> None:
+    top_perms = WORKFLOW.get("permissions") or {}
+    assert "id-token" not in top_perms, top_perms
+    id_token_jobs = {name for name, spec in JOBS.items() if (spec.get("permissions") or {}).get("id-token") == "write"}
+    assert id_token_jobs == {"publish-testpypi", "publish-pypi"}, id_token_jobs
 
 
 @pytest.mark.parametrize("bad_if", ["failure()", "failure() || cancelled()"])

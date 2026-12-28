@@ -369,6 +369,11 @@ def create_app(
                 elif path.name == "osm.json":
                     try:
                         manifest = json.loads(path.read_text(encoding="utf-8"))
+                        if not isinstance(manifest, dict):
+                            continue
+                        layers_raw = manifest.get("layers", {})
+                        if not isinstance(layers_raw, dict):
+                            continue
                         extracts.append(
                             {
                                 "name": rel.parent.as_posix(),
@@ -376,12 +381,11 @@ def create_app(
                                 "zoom": manifest.get("zoom"),
                                 "osm_base": manifest.get("osm_base"),
                                 "layers": {
-                                    layer: (rel.parent / ref["path"]).as_posix()
-                                    for layer, ref in manifest.get("layers", {}).items()
+                                    layer: (rel.parent / ref["path"]).as_posix() for layer, ref in layers_raw.items()
                                 },
                             }
                         )
-                    except (OSError, ValueError, KeyError, TypeError):
+                    except (OSError, ValueError, KeyError, TypeError, AttributeError):
                         continue
         return {"root": str(dem_root), "dems": dems, "vectors": vectors, "osm": extracts}
 

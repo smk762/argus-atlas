@@ -296,3 +296,25 @@ def test_cli_chunks_expands_a_literal_tilde_everywhere(tmp_path: Path, monkeypat
     assert result.exit_code == 0, result.output
     assert seen["dem"] == tmp_path / "dem.tif" and seen["layers"] == {"water": tmp_path / "water.geojson"}
     assert seen["style"] == tmp_path / "style"
+
+
+def test_layer_present_returns_false_on_oserror(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """When sha256_file raises OSError (e.g. permission denied), _layer_present returns False."""
+    import argus_atlas.blocks as blocks_mod
+    from argus_atlas.blocks import _layer_present
+
+    # Create a file so is_file() passes
+    f = tmp_path / "tile.png"
+    f.write_bytes(b"fake")
+
+    rec = {"path": "tile.png", "sha256": "abc123"}
+
+    # Patch sha256_file to raise OSError
+    class _RaiseOSError:
+        def __call__(self, p):
+            raise OSError("read failed")
+
+    monkeypatch.setattr(blocks_mod, "sha256_file", _RaiseOSError())
+
+    result = _layer_present(tmp_path, rec)
+    assert result is False

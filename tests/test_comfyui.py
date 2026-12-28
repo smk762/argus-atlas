@@ -343,6 +343,23 @@ def test_origin_preserves_explicit_port_zero() -> None:
         _SameOriginRedirect().redirect_request(req, None, 302, "Found", {}, "http://host:0/away")
 
 
+def test_http_only_opener_ignores_non_http_proxy_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    import urllib.error
+    import urllib.request
+
+    from argus_atlas.backends.http import _http_only_opener, _SameOriginRedirect
+
+    monkeypatch.setenv("ftp_proxy", "http://127.0.0.1:9")
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    opener = _http_only_opener(_SameOriginRedirect())
+    proxy_handlers = [h for h in opener.handlers if isinstance(h, urllib.request.ProxyHandler)]
+    assert len(proxy_handlers) == 1
+    assert set(proxy_handlers[0].proxies) <= {"http", "https"}
+    assert "http" in proxy_handlers[0].proxies
+    with pytest.raises(urllib.error.URLError, match="unknown url type: ftp"):
+        opener.open("ftp://example.invalid/secret", timeout=2)
+
+
 def test_a_dem_mirror_may_still_redirect_to_another_host(redirecting) -> None:  # noqa: ANN001
     import urllib.request
 

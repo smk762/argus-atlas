@@ -4,12 +4,20 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-28
+
 ### Fixed
 
+- `argus-atlas osm` and `POST /osm` publish a fetch only once every layer is ready. A failed one could leave new layers
+  under the old `osm.json`. A second `POST /osm` for a name still being fetched is a `409`.
+- A cached OSM layer that no longer matches its recorded hash is fetched again.
 - The budget kill switch (`deploy/gcp/budget-guard`) acts only on its own budget's alerts, keeps the ops project linked
-  while another project's unlink has failed (so the retry can run), and takes a credit with cents. **A hand-sent test
+  while another project's unlink has failed (so the retry can run), stops retrying a project it can't reach (403 or
+  404), and takes a credit with cents. **A hand-sent test
   alert now needs `--attribute "$(terraform output -raw alert_attributes)"`** (see `docs/cloud-bake.md`).
 - `make bake` (`deploy/gcp/bake`) stages the script in your home on the VM instead of `/tmp`.
+- The cloud bake's VM zone follows `region` (`<region>-a` unless `zone` is set), and the VM waits for its access to the
+  R2 token.
 - A GDAL failure (not only a failed gate) while stamping, blending or cropping no longer leaves a `.part` file, or the
   previous bake's `fantasy.tif`, behind.
 - `examples/flow.html` shows file names, job ids and presets as text, never as markup, and reads a last progress frame

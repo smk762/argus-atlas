@@ -28,8 +28,11 @@ class FakeTransport:
 
     def post_json(self, path: str, payload: dict) -> dict:
         self.posts.append((path, payload))
-        assert path == "/prompt"
-        return {"prompt_id": "p-1", "node_errors": self.node_errors}
+        if path == "/prompt":
+            return {"prompt_id": "p-1", "node_errors": self.node_errors}
+        if path in ("/queue", "/interrupt"):
+            return {}
+        raise AssertionError(path)
 
     def post_file(self, path: str, *, field: str, filename: str, data: bytes, fields: dict[str, str]) -> dict:
         assert path == "/upload/image" and field == "image"
@@ -85,12 +88,14 @@ def test_generate_uploads_only_referenced_controls_and_writes_png(tmp_path: Path
         tmp_path / "fantasy.png",
         messages.append,
     )
-    # The starter template references $hillshade only -> one upload, named per job.
-    assert [name for name, _ in transport.uploads] == ["aoi-1-hillshade.png"]
-    assert transport.uploads[0][1]["subfolder"] == "argus-atlas"
+    # The starter template references $hillshade only -> one upload, named uniquely per bake.
+    assert len(transport.uploads) == 1
+    uploaded_name, fields = transport.uploads[0]
+    assert uploaded_name.startswith("aoi-1-") and uploaded_name.endswith("-hillshade.png")
+    assert fields["subfolder"] == "argus-atlas"
     graph = transport.posts[0][1]["prompt"]
     load = next(n for n in graph.values() if n["class_type"] == "LoadImage")
-    assert load["inputs"]["image"] == "argus-atlas/aoi-1-hillshade.png"
+    assert load["inputs"]["image"] == f"argus-atlas/{uploaded_name}"
     sampler = next(n for n in graph.values() if n["class_type"] == "KSampler")
     assert sampler["inputs"]["seed"] == 3
     assert png_size(tmp_path / "fantasy.png") == (256, 192)
@@ -338,9 +343,59 @@ def test_origin_preserves_explicit_port_zero() -> None:
     assert _origin("https://host:0/") == ("https", "host", 0)
     assert _origin("http://host/") == ("http", "host", 80)
     assert _origin("https://host/") == ("https", "host", 443)
-    req = urllib.request.Request("http://host/near")
+    req = urllib.request.Request("https://host/near")
     with pytest.raises(urllib.error.HTTPError, match="redirect to another origin refused"):
-        _SameOriginRedirect().redirect_request(req, None, 302, "Found", {}, "http://host:0/away")
+        _SameOriginRedirect().redirect_request(req, None, 302, "Found", {}, "https://host:0/away")
+
+
+def test_same_job_id_bakes_upload_distinct_control_names(tmp_path: Path, controls: dict[str, Path]) -> None:
+    t1, t2 = FakeTransport(), FakeTransport()
+    req = BakeRequest(job_id="recipe-5-10-12", grid=GRID, params=PARAMS, controls=controls)
+    _backend(t1, tmp_path).generate(req, tmp_path / "a.png", lambda _m: None)
+    _backend(t2, tmp_path).generate(req, tmp_path / "b.png", lambda _m: None)
+    assert t1.uploads[0][0] != t2.uploads[0][0]
+
+
+def test_timeout_cancels_comfyui_prompt_before_releasing_lease(tmp_path: Path, controls: dict[str, Path]) -> None:
+    class _StuckTransport(FakeTransport):
+        def get_json(self, path: str) -> dict:
+            if path.startswith("/history/"):
+                return {}
+            return super().get_json(path)
+
+    transport = _StuckTransport()
+    transport._tmp = str(tmp_path)
+    backend = ComfyUIBackend(
+        example_template(), "http://comfy:8188", transport=transport, poll_interval=0.0, timeout=0.0
+    )
+    with pytest.raises(BackendError, match="did not finish"):
+        backend.generate(
+            BakeRequest(job_id="aoi-timeout", grid=GRID, params=PARAMS, controls=controls),
+            tmp_path / "out.png",
+            lambda _m: None,
+        )
+    assert ("/queue", {"delete": ["p-1"]}) in transport.posts
+    assert ("/interrupt", {"prompt_id": "p-1"}) in transport.posts
+
+
+def test_keyboard_interrupt_cancels_comfyui_prompt(tmp_path: Path, controls: dict[str, Path]) -> None:
+    class _InterruptTransport(FakeTransport):
+        def get_json(self, path: str) -> dict:
+            if path.startswith("/history/"):
+                raise KeyboardInterrupt
+            return super().get_json(path)
+
+    transport = _InterruptTransport()
+    transport._tmp = str(tmp_path)
+    backend = ComfyUIBackend(example_template(), "http://comfy:8188", transport=transport, poll_interval=0.0)
+    with pytest.raises(KeyboardInterrupt):
+        backend.generate(
+            BakeRequest(job_id="aoi-ctrlc", grid=GRID, params=PARAMS, controls=controls),
+            tmp_path / "out.png",
+            lambda _m: None,
+        )
+    assert ("/queue", {"delete": ["p-1"]}) in transport.posts
+    assert ("/interrupt", {"prompt_id": "p-1"}) in transport.posts
 
 
 def test_a_dem_mirror_may_still_redirect_to_another_host(redirecting) -> None:  # noqa: ANN001

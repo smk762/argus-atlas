@@ -15,6 +15,7 @@ is open. When the grant names a ComfyUI ``base_url``, the prompt goes there.
 from __future__ import annotations
 
 import contextlib
+import secrets
 import time
 import urllib.parse
 from collections.abc import Iterator
@@ -161,9 +162,10 @@ class ComfyUIBackend:
         if lease.via != "local":
             say(f"GPU lease via {lease.via}" + (f" on {lease.node}" if lease.node else ""))
 
+        run_id = secrets.token_hex(6)
         uploaded: dict[str, str] = {}
         for placeholder, (kind, path) in controls.items():
-            uploaded[placeholder] = self._upload(transport, path, f"{request.job_id}-{kind}.png")
+            uploaded[placeholder] = self._upload(transport, path, f"{request.job_id}-{run_id}-{kind}.png")
             say(f"uploaded {kind} control to ComfyUI")
 
         p = request.params
@@ -239,36 +241,54 @@ class ComfyUIBackend:
         # ComfyUI may finish between our /history read and the /queue read that
         # misses it, so a queue miss only fails after one more /history read.
         vanished = False
-        while True:
-            try:
-                history = transport.get_json(f"/history/{urllib.parse.quote(prompt_id)}")
-            except BackendError as exc:
-                if time.monotonic() >= deadline:
-                    raise BackendError(f"ComfyUI bake did not finish within {self.timeout:.0f}s: {exc}") from exc
-                logger.debug("comfyui.poll_retry", prompt_id=prompt_id, error=str(exc))
+        try:
+            while True:
+                try:
+                    history = transport.get_json(f"/history/{urllib.parse.quote(prompt_id)}")
+                except BackendError as exc:
+                    if time.monotonic() >= deadline:
+                        self._cancel(transport, prompt_id)
+                        raise BackendError(f"ComfyUI bake did not finish within {self.timeout:.0f}s: {exc}") from exc
+                    logger.debug("comfyui.poll_retry", prompt_id=prompt_id, error=str(exc))
+                    time.sleep(self.poll_interval)
+                    continue
+                entry = history.get(prompt_id)
+                if entry:
+                    status = entry.get("status", {})
+                    if status.get("status_str") == "error":
+                        raise BackendError(f"ComfyUI run failed: {status}")
+                    if status.get("completed") is True or status.get("status_str") == "success" or entry.get("outputs"):
+                        return entry
+                if vanished:
+                    raise BackendError(
+                        f"ComfyUI prompt {prompt_id} is in neither the queue nor the history — "
+                        "ComfyUI restarted or its queue was cleared mid-bake; rerun"
+                    )
+                now = time.monotonic()
+                if now >= deadline:
+                    self._cancel(transport, prompt_id)
+                    raise BackendError(f"ComfyUI bake did not finish within {self.timeout:.0f}s")
+                if now >= next_queue_check:
+                    next_queue_check = now + self.vanish_after
+                    if not self._queued(transport, prompt_id):
+                        vanished = True
+                        continue  # re-read /history now, before deciding it is gone
                 time.sleep(self.poll_interval)
-                continue
-            entry = history.get(prompt_id)
-            if entry:
-                status = entry.get("status", {})
-                if status.get("status_str") == "error":
-                    raise BackendError(f"ComfyUI run failed: {status}")
-                if status.get("completed") is True or status.get("status_str") == "success" or entry.get("outputs"):
-                    return entry
-            if vanished:
-                raise BackendError(
-                    f"ComfyUI prompt {prompt_id} is in neither the queue nor the history — "
-                    "ComfyUI restarted or its queue was cleared mid-bake; rerun"
-                )
-            now = time.monotonic()
-            if now >= deadline:
-                raise BackendError(f"ComfyUI bake did not finish within {self.timeout:.0f}s")
-            if now >= next_queue_check:
-                next_queue_check = now + self.vanish_after
-                if not self._queued(transport, prompt_id):
-                    vanished = True
-                    continue  # re-read /history now, before deciding it is gone
-            time.sleep(self.poll_interval)
+        except KeyboardInterrupt:
+            self._cancel(transport, prompt_id)
+            raise
+
+    @staticmethod
+    def _cancel(transport: Transport, prompt_id: str) -> None:
+        """Best-effort removal from ComfyUI's pending queue and interrupt of a running prompt."""
+        try:
+            transport.post_json("/queue", {"delete": [prompt_id]})
+        except BackendError as exc:
+            logger.debug("comfyui.cancel_queue_failed", prompt_id=prompt_id, error=str(exc))
+        try:
+            transport.post_json("/interrupt", {"prompt_id": prompt_id})
+        except BackendError as exc:
+            logger.debug("comfyui.cancel_interrupt_failed", prompt_id=prompt_id, error=str(exc))
 
     @staticmethod
     def _queued(transport: Transport, prompt_id: str) -> bool:

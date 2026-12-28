@@ -341,12 +341,13 @@ def fetch_osm(
         manifest_tmp.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         manifest_dst = out_dir / MANIFEST_NAME
         manifest_dst.unlink(missing_ok=True)
-        extract.replace(out_dir / EXTRACT_NAME)
+        # Several files staged, then moved in together.
+        extract.replace(out_dir / EXTRACT_NAME)  # nosemgrep: inline-atomic-write
         for path in written.values():
             path.replace(safe_join(out_dir, path.name))
         for name in layers:
             if name not in written:
                 safe_join(out_dir, f"{safe_name(name, label='OSM layer')}.geojson").unlink(missing_ok=True)
-        manifest_tmp.replace(manifest_dst)
+        manifest_tmp.replace(manifest_dst)  # nosemgrep: inline-atomic-write moved in last, after the files it lists
     logger.info("osm.done", layers=sorted(written), skipped=manifest["skipped"], bytes=manifest["extract"]["bytes"])
     return manifest

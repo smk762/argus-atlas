@@ -240,7 +240,14 @@ def _layer_present(out: Path, rec: object) -> bool:
     if not path.is_file():
         return False
     expected = rec.get("sha256")
-    return expected is None or (isinstance(expected, str) and sha256_file(path) == expected)
+    if expected is None:
+        return True
+    if not isinstance(expected, str):
+        return False
+    try:
+        return sha256_file(path) == expected
+    except OSError:
+        return False
 
 
 def _manifest(path: Path) -> dict | None:

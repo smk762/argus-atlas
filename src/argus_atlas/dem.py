@@ -31,6 +31,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import structlog
+from argus_cortex.fs import write_atomic
 
 from argus_atlas import gdal_ops
 from argus_atlas.backends.http import _ANY_HOST_OPENER as _OPENER
@@ -239,13 +240,11 @@ def fetch_dem(
             "output": {"path": out.name, "sha256": sha256_file(staged), "bytes": staged.stat().st_size},
             "commands": [recorded],
         }
-        manifest_tmp = Path(stage_name) / out.with_suffix(".json").name
-        manifest_tmp.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         manifest_dst = out.with_suffix(".json")
         # Remove the old manifest before the swap, so a kill mid-publish cannot leave bbox A's
         # dem.json describing bbox B's dem.tif.
         manifest_dst.unlink(missing_ok=True)
         staged.replace(out)
-        manifest_tmp.replace(manifest_dst)
+        write_atomic(manifest_dst, json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
     logger.info("dem.done", tiles=present, missing=missing, bytes=manifest["output"]["bytes"])
     return manifest

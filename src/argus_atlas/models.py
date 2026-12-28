@@ -261,7 +261,8 @@ class GeneratorRecord(BaseModel):
 
 class BakeRecord(BaseModel):
     """What the bake produced. ``aligned`` is the alignment-gate verdict; a
-    failed gate keeps ``image`` (the PNG) and leaves ``geotiff`` unset."""
+    failed gate keeps ``image`` (the PNG) and leaves ``geotiff`` unset. So does a
+    chunk whose re-run failed to stamp: aligned, its crop still published, no canvas GeoTIFF."""
 
     params: BakeParams
     backend: str

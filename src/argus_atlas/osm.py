@@ -20,11 +20,15 @@ recorded input like the DEM.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import re
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -42,6 +46,7 @@ DEFAULT_OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 USER_AGENT = "argus-atlas (+https://github.com/smk762/argus-atlas)"
 EXTRACT_NAME = "extract.osm"
 MANIFEST_NAME = "osm.json"
+_FETCH_LOCK = ".osm.lock"
 
 
 @dataclass(frozen=True)
@@ -270,6 +275,18 @@ def osm_timestamp(osm: Path) -> str | None:
     return found.group(1) if found else None
 
 
+@contextlib.contextmanager
+def _fetch_lock(out_dir: Path) -> Iterator[None]:
+    """Serialise OSM fetches into *out_dir* so concurrent callers never mix layer files and ``osm.json``."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with (out_dir / _FETCH_LOCK).open("a") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
 def fetch_osm(
     bbox: BBox,
     out_dir: Path,
@@ -283,30 +300,53 @@ def fetch_osm(
     for name in layers:
         _preset(name)
     gdal_ops.require_gdal()
-    out_dir.mkdir(parents=True, exist_ok=True)
     query = build_query(bbox, layers, zoom)
     logger.info("osm.fetch", url=url, layers=layers, zoom=zoom, bbox=bbox.as_text())
     body = (fetcher or overpass_fetch)(query, url)
-    extract = out_dir / EXTRACT_NAME
-    extract.write_bytes(body)
-    written, commands = extract_layers(extract, out_dir, layers, zoom)
-    manifest = {
-        "source": "openstreetmap",
-        "license": "ODbL 1.0 — © OpenStreetMap contributors",
-        "overpass_url": url,
-        "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "osm_base": osm_timestamp(extract),
-        "bbox": bbox.as_text(),
-        "zoom": zoom,
-        "query": query,
-        "extract": {"path": extract.name, "sha256": sha256_file(extract), "bytes": extract.stat().st_size},
-        "layers": {
-            name: {"path": path.name, "sha256": sha256_file(path), "where": where_clause(name, zoom)}
-            for name, path in written.items()
-        },
-        "skipped": [name for name in layers if name not in written],
-        "commands": [c.model_dump() for c in commands],
-    }
-    (out_dir / MANIFEST_NAME).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    with _fetch_lock(out_dir), tempfile.TemporaryDirectory(dir=out_dir, prefix=".osm-stage-") as stage:
+        # Staged aside and published only once every layer succeeds, removing osm.json before the
+        # swap so a failure or kill mid-fetch never leaves the old manifest over another box's files.
+        staged = Path(stage)
+        extract = staged / EXTRACT_NAME
+        extract.write_bytes(body)
+        written, commands = extract_layers(extract, staged, layers, zoom)
+        # Keep the recorded argv pointing at out_dir, as before staging.
+        stage_prefix = str(staged)
+        out_prefix = str(out_dir)
+        commands = [
+            GdalCommand(
+                tool=c.tool,
+                argv=[out_prefix + arg[len(stage_prefix) :] if arg.startswith(stage_prefix) else arg for arg in c.argv],
+            )
+            for c in commands
+        ]
+        manifest = {
+            "source": "openstreetmap",
+            "license": "ODbL 1.0 — © OpenStreetMap contributors",
+            "overpass_url": url,
+            "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "osm_base": osm_timestamp(extract),
+            "bbox": bbox.as_text(),
+            "zoom": zoom,
+            "query": query,
+            "extract": {"path": extract.name, "sha256": sha256_file(extract), "bytes": extract.stat().st_size},
+            "layers": {
+                name: {"path": path.name, "sha256": sha256_file(path), "where": where_clause(name, zoom)}
+                for name, path in written.items()
+            },
+            "skipped": [name for name in layers if name not in written],
+            "commands": [c.model_dump() for c in commands],
+        }
+        manifest_tmp = staged / MANIFEST_NAME
+        manifest_tmp.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        manifest_dst = out_dir / MANIFEST_NAME
+        manifest_dst.unlink(missing_ok=True)
+        extract.replace(out_dir / EXTRACT_NAME)
+        for path in written.values():
+            path.replace(safe_join(out_dir, path.name))
+        for name in layers:
+            if name not in written:
+                safe_join(out_dir, f"{safe_name(name, label='OSM layer')}.geojson").unlink(missing_ok=True)
+        manifest_tmp.replace(manifest_dst)
     logger.info("osm.done", layers=sorted(written), skipped=manifest["skipped"], bytes=manifest["extract"]["bytes"])
     return manifest

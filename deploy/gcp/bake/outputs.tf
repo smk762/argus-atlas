@@ -1,5 +1,5 @@
 output "zone" {
-  value = var.zone
+  value = local.zone
 }
 
 output "models_bucket" {

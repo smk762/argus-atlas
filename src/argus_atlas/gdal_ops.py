@@ -726,8 +726,9 @@ def strip_aux(path: Path) -> None:
     inputs really carry no georeferencing — ``job.json`` is the only authority."""
     # ``.name.part`` temps are real filenames here, so a leading dot stays legal. ``.`` and ``..``
     # do not: ``..`` + ``.aux.xml`` is ``...aux.xml``, which with_name would delete.
+    # Nor does no name at all (``Path(".")``, ``/``): that is a bare ``.aux.xml``, some other file's.
     base = path.name
-    if base in {".", ".."}:
+    if base in {"", ".", ".."}:
         raise PathRefused("filename: is not a safe name")
     aux = safe_join(path.parent, f"{base}.aux.xml")
     if aux.exists():

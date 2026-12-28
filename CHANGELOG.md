@@ -4,6 +4,40 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-28
+
+### Fixed
+
+- `argus-atlas osm` and `POST /osm` publish a fetch only once every layer is ready. A failed one could leave new layers
+  under the old `osm.json`. A second `POST /osm` for a name still being fetched is a `409`.
+- A cached OSM layer that no longer matches its recorded hash is fetched again.
+- The budget kill switch (`deploy/gcp/budget-guard`) acts only on its own budget's alerts, keeps the ops project linked
+  while another project's unlink has failed (so the retry can run), stops retrying a project it can't reach (403 or
+  404), and takes a credit with cents. **A hand-sent test
+  alert now needs `--attribute "$(terraform output -raw alert_attributes)"`** (see `docs/cloud-bake.md`).
+- `make bake` (`deploy/gcp/bake`) stages the script in your home on the VM instead of `/tmp`.
+- The cloud bake's VM zone follows `region` (`<region>-a` unless `zone` is set), and the VM waits for its access to the
+  R2 token.
+- A GDAL failure (not only a failed gate) while stamping, blending or cropping no longer leaves a `.part` file, or the
+  previous bake's `fantasy.tif`, behind.
+- `examples/flow.html` shows file names, job ids and presets as text, never as markup, and reads a last progress frame
+  that comes without its newline. The example guides name the page's origin instead of opening CORS to `*`.
+- Ctrl-C during a bake no longer leaves `job.json` naming the `fantasy.tif` it removed, and a chunk re-run whose stamp
+  fails keeps its published crop without naming that file (#148).
+- `examples/viewer.html` suggests a usable CORS origin when it is opened from disk, and a server command that shares
+  only `examples/`, on loopback (#148).
+- `argus-atlas dem` asks a source that refuses `HEAD` with a one-byte `GET`, and tries a 429 or 5xx again before it
+  gives up.
+- A path that ends in a symlink loop is refused on Python 3.13 and later too, and the `.aux.xml` clean-up refuses a path
+  with no file name.
+- The docs say that tiles are bounded to the job's canvas, which can reach a little past the bbox, and where the LoRA
+  `rsync` goes on the GPU host.
+- `examples/viewer.html` never draws a slow answer over the job picked since, brings the basemap's place names back when
+  a job has none of its own, and turns the hillshade control off (saying why) when the preview does not load.
+- `examples/flow.html?lock=1` never sends the free-text fields, and refuses to bake when it has no preset to offer.
+- The ComfyUI transport follows a redirect only within the configured origin (same scheme, host and port), so what
+  answers there cannot send a request on to another host. Point `COMFYUI_BASE_URL` at the final address.
+
 ## [0.7.0] - 2026-12-21
 
 ### Changed
@@ -121,7 +155,7 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 - `job.json` and its bake record carry `generator`: the argus-atlas package version and the full git commit that wrote them (#34). The controls and the bake each record their own, because a job can be baked by a later build than the one that built its controls. The bake payload embedded in every output adds `atlas_commit`, the mosaic manifest adds `generator`, `GET /health` adds `commit`, and `inspect` prints it. Sidecar schema `atlas_version` 0.4 (additive; older jobs read with `generator: null`). This lets a viewer such as Realms check that its imported docs and its tiles came from the same atlas build.
 - `hatch_build.py` records the build's commit in `argus_atlas/_build_info.py` for wheels, the sdist and the image. hatch-vcs leaves `__commit_id__` empty, and a tagged release's version carries no sha. A source checkout reports its live `git rev-parse HEAD` instead.
-- `POST /purge/{id}` deletes one job and everything under its directory; `POST /purge` deletes every job that is not busy and lists the ones it `skipped` (#29). Both are off unless `ATLAS_ALLOW_DELETE=1` (compose falls back to `DEVMODE`), need the body `{"confirm": "purge"}`, and are advertised as `delete_allowed` on `GET /health`. A job is deleted only if its id passes the strict charset, its directory is a real directory directly under the jobs dir (not a symlink) and it holds a `job.json`; an unreadable `job.json` can still be deleted.
+- `POST /purge/{id}` deletes one job and everything under its directory; `POST /purge` deletes every job that is not busy and lists the ones it `skipped` (#29). Both are off unless `ATLAS_ALLOW_DELETE=1` (compose fell back to `DEVMODE` until `0.6.0`, when that fallback was removed), need the body `{"confirm": "purge"}`, and are advertised as `delete_allowed` on `GET /health`. A job is deleted only if its id passes the strict charset, its directory is a real directory directly under the jobs dir (not a symlink) and it holds a `job.json`; an unreadable `job.json` can still be deleted.
 - `docs/cli.md`: every command and option, generated from the Typer app by `make docs`. CI's `docs` job fails when it no longer matches the CLI.
 - `docs/chunks-and-mosaic.md` (chunks, seams, recipes, blocks, the mosaic, place names: how the Realms map was made) and `docs/alignment-gate.md` (the grid-first contract, each check, and every step that gates again). The Realms "How it was made" panel links to these pages.
 

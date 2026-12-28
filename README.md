@@ -48,7 +48,7 @@ Every piece of this pipeline already exists somewhere. No package puts them toge
 |---|---|
 | **Georeferencing survives generation.** The job sidecar is the coordinate authority. It is written before the model runs and checked after. An output that is one pixel off, or in the wrong CRS, is refused and no GeoTIFF is written. | ComfyUI workflows and ControlNet research code (`generative-ai-mapmaking`, `map-sat`, "Fantasy Maps from Height Maps") produce PNGs. Coordinates go in, pixels come out, and nothing reattaches the two. |
 | **Provenance in the manifest.** Every job records the SHA256 of the source DEM, of each control PNG, and of the checkpoint and LoRA, plus the exact GDAL argv that ran. | Terrain tools (`xdem`, `richdem`, `nst-guide/terrain`) write rasters and stop. ComfyUI clients (`pycomfy`, `comfy-commander`, `comfy-api-client`) submit graphs and return images. Neither side keeps a record you could reproduce from. |
-| **Tiles bounded to the AOI and capped at native resolution.** The archive never contains a tile outside the bounding box and never invents a zoom finer than the canvas. | `rio-pmtiles` cuts tiles from any GeoTIFF but will happily over-zoom a 1024-pixel canvas. `gdal2tiles` and `gdal raster tile` emit XYZ directories with no PMTiles packer. `rio-mbtiles` and `mbutil` are unmaintained. |
+| **Tiles bounded to the canvas and capped at native resolution.** The archive never contains a tile outside the job's canvas (the AOI, widened to whole multiples of 64 px, so it can reach a little past the bbox) and never invents a zoom finer than the canvas. | `rio-pmtiles` cuts tiles from any GeoTIFF but will happily over-zoom a 1024-pixel canvas. `gdal2tiles` and `gdal raster tile` emit XYZ directories with no PMTiles packer. `rio-mbtiles` and `mbutil` are unmaintained. |
 | **Canvas sized for Web Mercator, not for the model.** The AOI is fitted to a canvas whose long side is at most 1536 and whose sides are multiples of 64. If the AOI cannot fit at the requested resolution, the job fails and tells you the largest extent that would. | Diffusion front-ends size images for the sampler. Nothing resamples with the ground resolution and the resulting Web Mercator zoom in mind, and nothing refuses to silently downsample a continent into 1024 pixels. |
 | **Demo-safe by default.** Baking is off unless `ARGUS_ATLAS_ALLOW_BAKE=1`. Stored jobs, previews, and archives stay readable. Paths in API requests are confined to configured roots. | Hosted generation wrappers either expose the GPU to anyone who can reach the port, or hide finished work when the GPU is gone. |
 | **CLI first, server second.** `controls`, `bake`, and `tiles` run with no HTTP server and no studio. The FastAPI app is a thin wrapper for `argus-studio`. | Most of the comparable work is a notebook, a QGIS print layout, or a node graph that only runs inside a UI. |
@@ -222,7 +222,7 @@ jobs/aoi-1/
   land.png          # only with --land
   fantasy.png       # raw model output, kept even if the gate fails
   fantasy.tif       # written only after the alignment gate passes
-  fantasy.pmtiles   # zoom range native-2 .. native, bounded to the AOI
+  fantasy.pmtiles   # zoom range native-2 .. native, bounded to the canvas
   labels.geojson    # place names for the viewer (only after `labels --job`), labels.json beside it
 ```
 
@@ -255,7 +255,7 @@ The starter template names an SDXL depth ControlNet model directly; replace that
 
 Every bake holds a GPU lease from the suite's coordinator, set host-wide by `ARGUS_GPU_*` (unset means no gating, which is how atlas ran before). With `ARGUS_GPU_BROKER_URL` set, a bake asks [argus-iris](https://github.com/smk762/argus-iris) for a `batch` lease on `comfyui` (kind `bake`, declared in [`gpu-tenant.yaml`](gpu-tenant.yaml)) and sends its prompt to the ComfyUI the grant names, or to `COMFYUI_BASE_URL` when the grant names none. The lease covers the ComfyUI round trip only: controls, the gate, the crop and the tiles are GDAL work and hold no GPU.
 
-`chunks` holds one lease for the whole block, taken when the first chunk is painted. Before each later chunk it checks whether the broker wants the GPU back. If it does, atlas releases the lease and queues again, pinned to the node the block started on so that one recipe is painted by one ComfyUI. A prompt already in ComfyUI runs to the end; nothing is killed. A refused or timed-out lease fails the bake with a message that says so. When iris can't be reached, the lease comes from `ARGUS_GPU_BROKER_FALLBACK`.
+`chunks` holds one lease for the whole block, taken when the first chunk is painted. Before each later chunk it checks whether the broker wants the GPU back. If it does, atlas releases the lease and queues again, pinned to the node the block started on so that one recipe is painted by one ComfyUI. A prompt already in ComfyUI runs to the end; nothing is killed. A refused or timed-out lease fails the bake with a message that says so. When iris can't be reached, `ARGUS_GPU_BROKER_FALLBACK` decides what the bake does instead.
 
 The URL and the token are all atlas needs. argus-cortex reads the tenant and its kinds from `gpu-tenant.yaml` in the working directory or at `/app/gpu-tenant.yaml`, where the image ships it. `argus-atlas serve` registers the tenant with the broker at startup, keeps it registered, and signs off at shutdown, so iris knows atlas before its first bake; the CLI registers with its first lease. Startup never waits on the broker.
 
@@ -265,7 +265,7 @@ The URL and the token are all atlas needs. argus-cortex reads the tenant and its
 |---|---|
 | `ARGUS_GPU_BROKER_URL` | `http://<GPU_HOST>:8120`; unset means no gating |
 | `ARGUS_GPU_BROKER_TOKEN` | the shared caller token (a secret: the host's `.env`, never a repo) |
-| `ARGUS_GPU_BROKER_FALLBACK` | `lease` (default) or `none` |
+| `ARGUS_GPU_BROKER_FALLBACK` | what a bake does when iris is unreachable. `lease` (default): wait for the suite's lock file on this host (`/run/argus-gpu`), so one argus GPU job runs at a time, without iris's priorities, queue or evictions. It only excludes processes that lock the same file, and `compose.yaml` doesn't mount that directory, so a container started from it excludes no other service (cortex logs a warning). `none`: no gating at all, not a refusal |
 | `ARGUS_GPU_LEASE_TIMEOUT_S` | how long a lease may wait in the broker's queue (default 300 s); a background re-bake needs hours |
 | `ARGUS_ATLAS_GPU_PRIORITY` | the class atlas asks for: `batch` (default) or `background`, which queues behind every other tenant and runs on spare capacity |
 
@@ -306,11 +306,11 @@ Port 8105, a peer of the other suite servers. CORS from `ARGUS_ATLAS_CORS_ORIGIN
 | `POST /bake/stream` | NDJSON progress for an existing job: `job_id`, `checkpoint`, optional `lora`, `lora_weight`, `preset`, `prompt`, `negative`, `seed`, `steps`, `cfg`, `denoise`. 403 when baking is disabled |
 | `POST /tiles` | `job_id`, optional `min_zoom`/`max_zoom` → PMTiles, after the alignment gate passes again |
 | `GET /jobs` | job digests |
-| `GET /jobs/{id}` | sidecar and status |
-| `GET /jobs/{id}/preview/{kind}` | `fantasy`, or any control the job has (`hillshade`, `slope`, `composite`, `land`, `sea`, a layer name, `seam_init`, `seam_mask`, …). Any other kind is a 400. Ids only, no path input |
-| `GET /jobs/{id}/archive` | the PMTiles bytes |
-| `GET /jobs/{id}/labels` | the place-name GeoJSON written by `labels --job`. Read-only: the CLI builds it |
-| `POST /purge/{id}` | `{"confirm": "purge"}`: delete one job and its whole directory. 403 unless `ARGUS_ATLAS_ALLOW_DELETE=1`, 409 while it is baking or tiling |
+| `GET /jobs/{job_id}` | sidecar and status |
+| `GET /jobs/{job_id}/preview/{kind}` | `fantasy`, or any control the job has (`hillshade`, `slope`, `composite`, `land`, `sea`, a layer name, `seam_init`, `seam_mask`, …). Any other kind is a 400. Ids only, no path input |
+| `GET /jobs/{job_id}/archive` | the PMTiles bytes |
+| `GET /jobs/{job_id}/labels` | the place-name GeoJSON written by `labels --job`. Read-only: the CLI builds it |
+| `POST /purge/{job_id}` | `{"confirm": "purge"}`: delete one job and its whole directory. 403 unless `ARGUS_ATLAS_ALLOW_DELETE=1`, 409 while it is baking or tiling |
 | `POST /purge` | `{"confirm": "purge"}`: delete every job that is not busy; returns `deleted` and `skipped` ids. Same flag |
 
 `POST /controls` takes `dem` and `bbox` (`[w, s, e, n]` or `"w,s,e,n"`), and optionally `land`, `layers` (`{name: vector name under ARGUS_ATLAS_DEM_DIR}`), `sea_level`, `composite` (default `true`), `resampling`, `long_side` or `resolution`, `job_id`, `z_factor` (default `"auto"`) and `vertical_exaggeration` (default 1; see [`docs/relief.md`](https://github.com/smk762/argus-atlas/blob/main/docs/relief.md)).
@@ -324,7 +324,7 @@ Progress events on the bake stream, in order: `controls`, `generate`, `georefere
 | `ARGUS_ATLAS_DEM_SOURCE` | `https://copernicus-dem-30m.s3.amazonaws.com` | Where the `dem` command finds GLO-30 tiles (a mirror URL or a local dir) |
 | `ARGUS_ATLAS_ALLOW_BAKE` | unset | `1` enables `POST /bake/stream` |
 | `ARGUS_ATLAS_ALLOW_OSM` | unset | `1` enables `POST /osm` (reported as `osm_allowed` by `/health`) |
-| `ARGUS_ATLAS_ALLOW_DELETE` | unset | `1` enables `POST /purge` and `POST /purge/{id}` (dev mode; reported as `delete_allowed` by `/health`) |
+| `ARGUS_ATLAS_ALLOW_DELETE` | unset | `1` enables `POST /purge` and `POST /purge/{job_id}` (dev mode; reported as `delete_allowed` by `/health`) |
 | `ARGUS_ATLAS_OVERPASS_URL` | `https://overpass-api.de/api/interpreter` | Overpass endpoint for `osm`, `chunks` and `POST /osm` |
 | `ARGUS_ATLAS_RECIPES_DIR` | `/data/recipes` | Where `--recipe <name>` finds `<name>.json` |
 | `ARGUS_ATLAS_BACKEND` | `comfyui` | Backend key |

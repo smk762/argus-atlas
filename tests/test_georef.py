@@ -77,3 +77,16 @@ def test_stale_pam_sidecars_never_override_the_stamp(job: tuple[Path, JobSidecar
     assert not (job_dir / "fantasy.tif.aux.xml").exists()
     assert not list(job_dir.glob(".fantasy.tif.part*"))
     verify_alignment(tif, sidecar.grid)
+
+
+def test_a_gdal_failure_leaves_neither_the_part_nor_the_old_geotiff(job: tuple[Path, JobSidecar]) -> None:
+    """A PNG cut short passes the size check (its header is whole), then gdal_translate fails on it."""
+    job_dir, sidecar = job
+    png = write_png(job_dir / "fantasy.png", sidecar.grid.width, sidecar.grid.height)
+    tif = job_dir / "fantasy.tif"
+    stamp(png, tif, sidecar.grid)
+    png.write_bytes(png.read_bytes()[:60])  # the re-bake's canvas
+    with pytest.raises(gdal_ops.GdalError):
+        stamp(png, tif, sidecar.grid)
+    assert not tif.exists(), "the old GeoTIFF describes the canvas before this one"
+    assert not list(job_dir.glob(".fantasy.tif.part*"))

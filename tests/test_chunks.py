@@ -458,7 +458,7 @@ def test_seams_work_from_a_read_only_working_directory(
     dem: Path, tmp_path: Path, models_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # gdal_proximity and gdal_fillnodata drop scratch files into the cwd; the image's /app is not
-    # writable by the baking user (CI runs as root, so only a read-only cwd catches it).
+    # writable by the baking user. Skipped only for root, who can write anywhere: CI and compose's `test` aren't.
     locked = tmp_path / "locked"
     locked.mkdir()
     locked.chmod(0o555)
@@ -618,3 +618,50 @@ def test_an_invalid_chunk_ends_the_stream_with_an_error_frame(tmp_path: Path) ->
     with pytest.raises(AtlasError, match="backend"):
         run_chunk(tmp_path / "dem.tif", A, RECIPE, tmp_path / "job", size=SIZE, margin=MARGIN, progress=events.append)
     assert [e.type for e in events] == ["error", "error"]
+
+
+@requires_gdal
+@pytest.mark.parametrize("name", [".fantasy_blend.tif.part", ".fantasy_chunk.tif.part"])
+def test_a_gdal_failure_in_the_blend_or_the_crop_leaves_no_part(
+    dem: Path, tmp_path: Path, models_dir: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    from argus_atlas import gdal_ops
+
+    _chunk(dem, tmp_path, A, models_dir)
+    real = gdal_ops.run
+
+    def full_disk(argv: list[str], **kwargs):  # noqa: ANN003, ANN202
+        command = real(argv, **kwargs)
+        if Path(argv[-1]).name == name:  # written, then the tool exits non-zero
+            raise gdal_ops.GdalError(f"{argv[0]} exited 1: No space left on device")
+        return command
+
+    monkeypatch.setattr(gdal_ops, "run", full_disk)
+    monkeypatch.setattr("argus_atlas.chunks.run", full_disk, raising=False)
+    with pytest.raises(gdal_ops.GdalError, match="No space left"):
+        _chunk(dem, tmp_path, B, models_dir)
+    assert not list(tmp_path.glob(f"*/{name}*"))
+
+
+@requires_gdal
+@pytest.mark.parametrize("failure", [OSError("disk gone"), KeyboardInterrupt()])
+def test_a_rerun_that_fails_to_stamp_keeps_the_crop_without_the_geotiff(
+    dem: Path, tmp_path: Path, models_dir: Path, monkeypatch: pytest.MonkeyPatch, failure: BaseException
+) -> None:
+    from argus_atlas import gdal_ops
+
+    a = _chunk(dem, tmp_path, A, models_dir)
+    real = gdal_ops.stamp_argv
+
+    def broken(png: Path, tif: Path, *args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        if tif.name == ".fantasy.tif.part":
+            raise failure
+        return real(png, tif, *args, **kwargs)
+
+    monkeypatch.setattr(gdal_ops, "stamp_argv", broken)
+    with pytest.raises(type(failure)):
+        _chunk(dem, tmp_path, A, models_dir)  # the same request paints the same PNG
+    kept = load_sidecar(tmp_path / a.job_id)
+    assert a.bake is not None and kept.bake is not None and a.chunk is not None and kept.chunk is not None
+    assert kept.bake.image == a.bake.image and kept.chunk.image == a.chunk.image and kept.status == "tiled"
+    assert not (tmp_path / a.job_id / "fantasy.tif").exists() and kept.bake.geotiff is None

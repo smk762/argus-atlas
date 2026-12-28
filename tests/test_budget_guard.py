@@ -1,10 +1,11 @@
-"""The budget kill switch: project ids are trimmed, and one failure does not skip the rest."""
+"""The budget kill switch: whose alerts it obeys, what it unlinks and in which order, and the module around it."""
 
 from __future__ import annotations
 
 import base64
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -25,14 +26,23 @@ class _Call:
         return self._result
 
 
+class _HttpError(Exception):
+    def __init__(self, status: int, message: str = "") -> None:
+        super().__init__(message or f"HTTP {status}")
+        self.resp = type("_Resp", (), {"status": status})()
+
+
 class _Projects:
     def __init__(self) -> None:
         self.gets: list[str] = []
         self.updates: list[str] = []
         self.fail_get: set[str] = set()
+        self.fail_errors: dict[str, Exception] = {}
 
     def getBillingInfo(self, name: str) -> _Call:  # noqa: N802 - Cloud Billing API method name
         self.gets.append(name)
+        if name in self.fail_errors:
+            return _Call(self.fail_errors[name])
         if name in self.fail_get:
             return _Call(RuntimeError(f"denied {name}"))
         return _Call({"billingEnabled": True})
@@ -51,9 +61,11 @@ class _Billing:
 
 
 class _Event:
-    def __init__(self, cost: float) -> None:
+    def __init__(self, cost: float, attributes: dict[str, str] | None = None) -> None:
         payload = {"costAmount": cost, "budgetAmount": 300, "currencyCode": "USD"}
         self.data = {"message": {"data": base64.b64encode(json.dumps(payload).encode()).decode()}}
+        if attributes is not None:
+            self.data["message"]["attributes"] = attributes  # type: ignore[assignment]
 
 
 def _load(build):  # noqa: ANN001, ANN202
@@ -104,3 +116,116 @@ def test_the_ops_project_is_unlinked_last(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("OPS_PROJECT", "ops")
     guard.stop_billing(_Event(25))
     assert projects.updates == ["projects/bake", "projects/ops"]
+
+
+def test_the_ops_project_keeps_billing_while_another_unlink_failed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unlinking ops stops this function, so the retry that fixes the failed project needs it linked."""
+    projects = _Projects()
+    projects.fail_get.add("projects/bake")
+    guard = _load(lambda *_a, **_k: _Billing(projects))
+    monkeypatch.setenv("KILL_AT", "10")
+    monkeypatch.setenv("DRY_RUN", "false")
+    monkeypatch.setenv("GUARDED_PROJECTS", "ops,bake,other")
+    monkeypatch.setenv("OPS_PROJECT", "ops")
+    with pytest.raises(RuntimeError, match="billing unlink failed for: bake"):
+        guard.stop_billing(_Event(25))
+    assert projects.updates == ["projects/other"]
+    projects.fail_get.clear()  # the retry
+    guard.stop_billing(_Event(25))
+    assert projects.updates[-1] == "projects/ops" and "projects/bake" in projects.updates
+
+
+OURS = {"budgetId": "b-1", "billingAccountId": "AAAAAA-BBBBBB-CCCCCC", "schemaVersion": "1.0"}
+
+
+@pytest.mark.parametrize(
+    ("attributes", "acts"),
+    [
+        (OURS, True),
+        ({**OURS, "budgetId": "b-2"}, False),
+        ({**OURS, "billingAccountId": "DDDDDD-EEEEEE-FFFFFF"}, False),
+        (None, False),
+    ],
+)
+def test_only_the_guarded_budget_pulls_the_switch(
+    monkeypatch: pytest.MonkeyPatch, attributes: dict[str, str] | None, acts: bool
+) -> None:
+    projects = _Projects()
+    guard = _load(lambda *_a, **_k: _Billing(projects))
+    monkeypatch.setenv("KILL_AT", "10")
+    monkeypatch.setenv("DRY_RUN", "false")
+    monkeypatch.setenv("GUARDED_PROJECTS", "bake")
+    monkeypatch.setenv("BUDGET_ID", OURS["budgetId"])
+    monkeypatch.setenv("BILLING_ACCOUNT_ID", OURS["billingAccountId"])
+    guard.stop_billing(_Event(25, attributes))
+    assert projects.updates == (["projects/bake"] if acts else [])
+
+
+def test_terraform_tells_the_switch_which_budget_it_guards() -> None:
+    main = (_ROOT / "deploy" / "gcp" / "budget-guard" / "main.tf").read_text(encoding="utf-8")
+    assert re.search(r"BUDGET_ID\s*=\s*basename\(google_billing_budget\.credit\.name\)", main)
+    assert re.search(r"BILLING_ACCOUNT_ID\s*=\s*basename\(var\.billing_account_id\)", main)
+
+
+def test_a_fractional_credit_reaches_the_budget_as_units_and_nanos() -> None:
+    main = (_ROOT / "deploy" / "gcp" / "budget-guard" / "main.tf").read_text(encoding="utf-8")
+    amount = main.split("specified_amount {", 1)[1].split("}", 1)[0]
+    assert re.search(r"units\s*=\s*tostring\(floor\(var\.credit_amount\)\)", amount), amount
+    # Billing's Money takes nanos as a whole number of billionths: scaled and rounded, not the bare fraction.
+    nanos = re.search(r"nanos\s*=\s*(.+)", amount)
+    assert nanos, amount
+    assert nanos[1].strip() == "floor((var.credit_amount - floor(var.credit_amount)) * 1000000000 + 0.5)", nanos[1]
+
+
+_SHARED_DIR_RE = re.compile(
+    r"(?:^|[\s\"'=:/])(?:/tmp|/var/tmp|/dev/shm)(?:/|$|[\s\"':;])"  # noqa: S108 - refused paths, never opened
+)
+
+
+def _uses_shared_staging_dir(line: str) -> bool:
+    return bool(_SHARED_DIR_RE.search(line))
+
+
+def test_the_bake_script_is_never_staged_in_a_shared_directory() -> None:
+    makefile = (_ROOT / "deploy" / "gcp" / "bake" / "Makefile").read_text(encoding="utf-8")
+    recipe = [line for line in makefile.splitlines() if line.startswith("\t") and "bake.sh" in line]
+    assert any("compute scp" in line and "$(VM):atlas-bake.sh" in line for line in recipe)
+    assert any("sudo install" in line and '"$$HOME/atlas-bake.sh"' in line for line in recipe)
+    assert not [line for line in recipe if _uses_shared_staging_dir(line)]
+
+
+@pytest.mark.parametrize("bad", ["scp x vm:/tmp/bake.sh", "scp x vm:/var/tmp/bake.sh", "scp x vm:/dev/shm/bake.sh"])
+def test_shared_staging_dir_guard_catches_all_world_writable_dirs(bad: str) -> None:
+    assert _uses_shared_staging_dir(bad)
+    assert not _uses_shared_staging_dir('sudo install "$$HOME/atlas-bake.sh" /home/atlas/bake.sh')
+
+
+@pytest.mark.parametrize("status", [403, 404])
+def test_permanent_project_error_does_not_trigger_retry_loop(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], status: int
+) -> None:
+    projects = _Projects()
+    projects.fail_errors["projects/missing"] = _HttpError(status, "not found or forbidden")
+    guard = _load(lambda *_a, **_k: _Billing(projects))
+    monkeypatch.setenv("KILL_AT", "10")
+    monkeypatch.setenv("DRY_RUN", "false")
+    monkeypatch.setenv("GUARDED_PROJECTS", "missing,bake,ops")
+    monkeypatch.setenv("OPS_PROJECT", "ops")
+    guard.stop_billing(_Event(25))
+    assert projects.updates == ["projects/bake", "projects/ops"]
+    out = capsys.readouterr().out
+    assert "ERROR: missing: permanent billing unlink failure" in out
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_transient_project_error_still_raises_for_retry(monkeypatch: pytest.MonkeyPatch, status: int) -> None:
+    projects = _Projects()
+    projects.fail_errors["projects/bake"] = _HttpError(status, "transient")
+    guard = _load(lambda *_a, **_k: _Billing(projects))
+    monkeypatch.setenv("KILL_AT", "10")
+    monkeypatch.setenv("DRY_RUN", "false")
+    monkeypatch.setenv("GUARDED_PROJECTS", "bake,ops")
+    monkeypatch.setenv("OPS_PROJECT", "ops")
+    with pytest.raises(RuntimeError, match="billing unlink failed for: bake"):
+        guard.stop_billing(_Event(25))
+    assert projects.updates == []

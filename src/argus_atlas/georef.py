@@ -98,11 +98,12 @@ def stamp(png: Path, tif: Path, grid: Grid, *, description: str | None = None) -
         gdal_ops.strip_aux(part)
         command = gdal_ops.run(gdal_ops.stamp_argv(png, part, grid, description=description))
         verify_alignment(part, grid)
-    except AlignmentError:
+    except BaseException:
+        # Not only a failed gate: gdal_translate can exit non-zero, time out or be missing.
         part.unlink(missing_ok=True)
         gdal_ops.strip_aux(part)
         # A re-bake already replaced fantasy.png. The previous fantasy.tif describes that old
-        # canvas, so a failed gate (wrong size or failed alignment) must not leave it behind.
+        # canvas, so no failed stamp may leave it behind.
         tif.unlink(missing_ok=True)
         gdal_ops.strip_aux(tif)
         raise

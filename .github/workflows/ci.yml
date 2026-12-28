@@ -12,8 +12,10 @@ on:
   pull_request:
     branches: [main, dev]
 
+# A push to main gets a group of its own, so a later push never cancels (or drops from the queue) its
+# main-not-ahead check. Everywhere else a newer push replaces the older run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -59,9 +61,6 @@ jobs:
         python-version: ["3.12", "3.13"]
     env:
       ATLAS_TEST_REQUIRE_GDAL: "1"
-      # Private names the docs opsec gate refuses (tests/test_rules.py), kept out of git. Empty (e.g. a PR from a
-      # fork, which gets no secrets) skips only the name check.
-      OPSEC_DENYLIST: ${{ secrets.OPSEC_DENYLIST }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,7 +74,22 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked --all-extras --python ${{ matrix.python-version }}
-      - run: uv run --no-sync pytest --tb=short -q
+      - run: uv run --no-sync pytest --tb=short -q -n 4  # one per runner core
+
+  opsec-denylist:
+    # Only expose OPSEC_DENYLIST on trusted pushes to dev/main, never to unreviewed PR test code.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPSEC_DENYLIST: ${{ secrets.OPSEC_DENYLIST }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked --all-extras --python 3.12
+      - run: uv run --no-sync pytest tests/test_rules.py -k opsec --tb=short -q
 
   build:
     runs-on: ubuntu-latest
@@ -115,3 +129,6 @@ jobs:
     # argus-ci suite rules: lint rules that each eliminate a finding class. New violations fail;
     # existing ones are in .suite-rules-baseline.json, which may only shrink.
     uses: smk762/argus-ci/.github/workflows/suite-rules.yml@02cc7ae59c58c1136a4e460f4baca9957fd49ff2 # v1.4.0
+
+  branch-rules:
+    uses: smk762/argus-ci/.github/workflows/branch-rules.yml@02cc7ae59c58c1136a4e460f4baca9957fd49ff2 # v1.4.0

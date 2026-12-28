@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import os
 import re
+import shlex
 import tomllib
 from pathlib import Path
 
@@ -287,6 +288,99 @@ def test_every_file_naming_field_is_held_to_its_root(tmp_path: Path) -> None:
 # --- No route builds labels; place names never reach the model ---------------------------------------------------
 
 
+def test_the_readme_names_every_route_as_the_app_does() -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    table = set(re.findall(r"^\| `(GET|POST) (/[^`?\s]*)", readme, re.MULTILINE))
+    app = create_app()
+    routes = {(method.upper(), path) for path, operations in app.openapi()["paths"].items() for method in operations}
+    routes.add(("GET", "/health"))  # from argus-cortex, left out of the schema
+    assert table == routes, {"undocumented": sorted(routes - table), "not served": sorted(table - routes)}
+
+
+def test_no_guide_opens_cors_to_every_origin() -> None:
+    """A copied `*` lets any site the reader visits list and read the server's jobs (writes stay refused)."""
+    guides = [
+        ROOT / "README.md",
+        *ROOT.glob("docs/**/*.md"),
+        *ROOT.glob("examples/*.md"),
+        *ROOT.glob("examples/*.html"),
+    ]
+    open_cors = re.compile(r"CORS_ORIGINS=['\"]?\*")
+    assert not [path.name for path in guides if open_cors.search(path.read_text(encoding="utf-8"))]
+
+
+def _shares_only_examples_on_loopback(command: str) -> bool:
+    """Whether an ``http.server`` command, run from the repo root, binds loopback and serves ``examples/`` alone.
+
+    Read as argparse reads it: ``--flag value`` or ``--flag=value``, a prefix or ``-b``/``-d`` for the long name.
+    Each flag must be given exactly once, since the last one wins.
+    """
+    words = shlex.split(command)
+    given: dict[str, list[str]] = {"--bind": [], "--directory": []}
+    for i, word in enumerate(words):
+        flag, eq, value = word.partition("=")
+        for name in given:
+            if len(flag) > 2 and name.startswith(flag):
+                given[name].append(value if eq else "".join(words[i + 1 : i + 2]))
+            elif word.startswith(name[1:3]):
+                given[name].append(word[2:] or "".join(words[i + 1 : i + 2]))
+    return given["--bind"] == ["127.0.0.1"] and [(ROOT / d).resolve() for d in given["--directory"]] == [
+        (ROOT / "examples").resolve()
+    ]
+
+
+@pytest.mark.parametrize(
+    ("flags", "safe"),
+    [
+        ("--bind 127.0.0.1 --directory examples", True),
+        ("--directory=examples/ --bind=127.0.0.1", True),
+        ("-b 127.0.0.1 -d examples", True),
+        ("--bind 127.0.0.1 --bind 0.0.0.0 --directory examples", False),
+        ("--bind 127.0.0.1 -b 0.0.0.0 --directory examples", False),
+        ("--bind 127.0.0.1 --bin=0.0.0.0 --directory examples", False),
+        ("--bind 127.0.0.10 --directory examples", False),
+        ("--bind 127.0.0.1 --directory examples/..", False),
+        ("--bind 127.0.0.1 --directory examples --dir .", False),
+        ("--bind 127.0.0.1 --directory examples -d.", False),
+        ("--bind 127.0.0.1", False),
+        ("--directory examples", False),
+    ],
+)
+def test_the_http_server_check_reads_flags_as_argparse_does(flags: str, safe: bool) -> None:
+    assert _shares_only_examples_on_loopback(f"-m http.server 8106 {flags}") is safe
+
+
+def test_every_http_server_in_a_guide_is_loopback_and_examples_only() -> None:
+    """Run from the repo root without these, it hands the whole checkout, `.env` included, to the network."""
+    guides = [
+        ROOT / "README.md",
+        *ROOT.glob("docs/**/*.md"),
+        *ROOT.glob("examples/*.md"),
+        *ROOT.glob("examples/*.html"),
+    ]
+    commands = [
+        (path.name, match)
+        for path in guides
+        for match in re.findall(r"-m http\.server[^`#\n]*", path.read_text(encoding="utf-8"))
+    ]
+    assert commands
+    assert not [c for c in commands if not _shares_only_examples_on_loopback(c[1])]
+
+
+def test_the_browser_guides_say_the_write_flags_have_no_login() -> None:
+    for name in ("docs/your-first-bake.md", "examples/README.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert "ARGUS_ATLAS_ALLOW_BAKE=1" in text and re.search(r"no (?:login|authentication)", text), name
+        assert "127.0.0.1" in text and "http://<host>:8105" not in text, name
+
+
+def test_no_guide_expands_a_local_variable_in_a_path_on_another_host() -> None:
+    """The reader's shell fills it in, or drops it: `<GPU_HOST>:"$ATLAS_MODELS_HOST"/loras/` became `:/loras/`."""
+    guides = [ROOT / "README.md", *ROOT.glob("docs/**/*.md"), *ROOT.glob("examples/*.md")]
+    remote = re.compile(r"""<\w*HOST>:['"]?\$""")
+    assert not [path.name for path in guides if remote.search(path.read_text(encoding="utf-8"))]
+
+
 def test_no_route_builds_labels() -> None:
     labelled = [
         (method, route.path)
@@ -367,12 +461,30 @@ def test_weights_are_mounted_read_only_and_never_copied_into_the_image() -> None
     assert "data/*/*" in ignored  # ./data/models, the default models mount, stays out of `COPY . .`
 
 
+_COMPOSE_USER_RE = re.compile(r"^\$\{UID:-([^}]+)\}:\$\{GID:-([^}]+)\}$")
+
+
+def _compose_user_is_non_root(user: str) -> bool:
+    match = _COMPOSE_USER_RE.fullmatch(user)
+    if not match:
+        return False
+    uid_default, gid_default = match.group(1), match.group(2)
+    return uid_default.isdigit() and int(uid_default) > 0 and gid_default.isdigit() and int(gid_default) > 0
+
+
 def test_compose_never_runs_as_root_on_the_mounts() -> None:
     services = _compose()["services"]
     for name in ("atlas", "serve", "test"):
         user = str(services[name].get("user", ""))
-        assert user.startswith("${UID") and ":${GID" in user, (name, user)
+        assert _compose_user_is_non_root(user), (name, user)
     assert services["test"]["environment"]["PYTHONDONTWRITEBYTECODE"] == "1"
+
+
+def test_compose_user_guard_rejects_root_fallbacks() -> None:
+    assert _compose_user_is_non_root("${UID:-1000}:${GID:-1000}")
+    assert not _compose_user_is_non_root("${UID:-0}:${GID:-0}")
+    assert not _compose_user_is_non_root("${UID:-0}:${GID:-1000}")
+    assert not _compose_user_is_non_root("${UID:-root}:${GID:-root}")
 
 
 def _final_stage_user(dockerfile: str) -> str | None:
@@ -416,6 +528,73 @@ def test_only_a_final_release_moves_latest() -> None:
     assert not re.search(r"latest=true|value=latest|:latest\b", release)
     tags = re.findall(r"type=(\w+),(?:pattern|value)=", release)  # image tags, not the gha build cache
     assert tags and set(tags) == {"pep440"}  # pep440 + latest=auto: alphas and rcs get their version tag only
+
+
+def _workflow(name: str) -> dict:
+    return yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
+
+
+def test_a_push_to_main_is_never_cancelled_by_the_next_one() -> None:
+    # main-not-ahead looks at one push: cancelled (or dropped while queued), that push is never checked.
+    concurrency = _workflow("ci.yml")["concurrency"]
+    assert concurrency["group"] == "ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}"
+
+
+def test_only_the_testpypi_rehearsal_skips_files_already_uploaded() -> None:
+    # PyPI accepts the same bytes again and refuses different ones. Skipping that refusal would let github-release
+    # replace its assets with files that are not the ones on PyPI.
+    jobs = _workflow("release.yml")["jobs"]
+    for job, skips in (("publish-testpypi", True), ("publish-pypi", False)):
+        (upload,) = [s for s in jobs[job]["steps"] if s.get("uses", "").startswith("pypa/gh-action-pypi-publish@")]
+        assert upload["with"].get("skip-existing", False) is skips, job
+
+
+def test_a_testpypi_failure_does_not_withhold_the_github_release() -> None:
+    # An `if` without a status function gets an implicit success(), which looks at every job before this one.
+    job = _workflow("release.yml")["jobs"]["github-release"]
+    assert job["needs"] == "publish-pypi"
+    assert job.get("if") == "!cancelled() && needs.publish-pypi.result == 'success'"
+
+
+def test_the_fork_pr_gap_in_the_name_check_is_written_down() -> None:
+    text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "before merging a fork PR, run" in text and "pytest tests/test_rules.py -k opsec" in text
+
+
+def test_terraform_json_tfvars_are_ignored() -> None:
+    ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert "deploy/gcp/**/*.tfvars.json" in ignored
+
+
+def test_first_bake_does_not_pass_civitai_token_inline() -> None:
+    text = (ROOT / "docs" / "your-first-bake.md").read_text(encoding="utf-8")
+    assert "CIVITAI_TOKEN=..." not in text
+    assert "read -rs" in text and "export CIVITAI_TOKEN" in text
+
+
+def test_opsec_denylist_is_never_exposed_to_pr_test_job() -> None:
+    jobs = _workflow("ci.yml")["jobs"]
+    assert "OPSEC_DENYLIST" not in (jobs["test"].get("env") or {})
+    secret_jobs = [name for name, job in jobs.items() if "OPSEC_DENYLIST" in (job.get("env") or {})]
+    assert secret_jobs, "OPSEC_DENYLIST check must still run on trusted pushes"
+    for name in secret_jobs:
+        assert jobs[name].get("if") == "github.event_name == 'push'", name
+
+
+def test_release_checks_image_health_before_pushing() -> None:
+    steps = _workflow("release.yml")["jobs"]["publish-image"]["steps"]
+    load_idx = next(
+        i
+        for i, s in enumerate(steps)
+        if s.get("uses", "").startswith("docker/build-push-action@") and s.get("with", {}).get("load") is True
+    )
+    check_idx = next(i for i, s in enumerate(steps) if "/health" in s.get("name", ""))
+    push_idx = next(
+        i
+        for i, s in enumerate(steps)
+        if s.get("uses", "").startswith("docker/build-push-action@") and s.get("with", {}).get("push") is True
+    )
+    assert load_idx < check_idx < push_idx, (load_idx, check_idx, push_idx)
 
 
 # --- The suite can find the service: discovery labels, and a suite file that is optional --------------------------

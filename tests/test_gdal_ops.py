@@ -185,3 +185,16 @@ def test_strip_aux_does_not_unlink_when_the_name_is_dotdot(tmp_path: Path) -> No
         refused = True
     assert victim.read_text() == "keep"
     assert refused
+
+
+@pytest.mark.parametrize("nameless", [".", "", "/"])
+def test_strip_aux_refuses_a_path_with_no_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nameless: str) -> None:
+    """``Path(".").name`` is empty: ``.aux.xml`` in the working directory is not that path's sidecar."""
+    from argus_cortex.fs import PathRefused
+
+    monkeypatch.chdir(tmp_path)
+    victim = tmp_path / ".aux.xml"
+    victim.write_text("keep")
+    with pytest.raises(PathRefused):
+        gdal_ops.strip_aux(Path(nameless))
+    assert victim.read_text() == "keep"

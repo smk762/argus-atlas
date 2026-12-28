@@ -111,6 +111,7 @@ def test_tile_exists_over_http(monkeypatch: pytest.MonkeyPatch) -> None:
 
         return open_
 
+    monkeypatch.setattr("time.sleep", lambda _seconds: None)
     monkeypatch.setattr(dem._OPENER, "open", answer(None))
     assert dem.tile_exists("https://bucket.test", KEY)
     monkeypatch.setattr(dem._OPENER, "open", answer(404))
@@ -120,9 +121,64 @@ def test_tile_exists_over_http(monkeypatch: pytest.MonkeyPatch) -> None:
         dem.tile_exists("https://bucket.test", KEY)
 
 
-@pytest.mark.parametrize("location", ["file:///etc/passwd", "ftp://127.0.0.1:9/x"])
-def test_tile_exists_refuses_a_redirect_off_http(location: str) -> None:
+@pytest.mark.parametrize(
+    ("answers", "exists", "asked"),
+    [
+        ([405, 206], True, ["HEAD", "GET"]),
+        ([501, 404], False, ["HEAD", "GET"]),
+        ([503, 200], True, ["HEAD", "HEAD"]),
+        ([429, 405, 503, 206], True, ["HEAD", "HEAD", "GET", "GET"]),
+        ([405, 405], "HTTP 405", ["HEAD", "GET"]),
+        ([503] * 9, "HTTP 503", ["HEAD"] * 3),
+        ([400], "HTTP 400", ["HEAD"]),
+    ],
+)
+def test_tile_exists_outlasts_a_source_without_head_and_a_transient_error(
+    monkeypatch: pytest.MonkeyPatch, answers: list[int], exists: bool | str, asked: list[str]
+) -> None:
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    monkeypatch.setattr("time.sleep", lambda _seconds: None)
+    left, seen = list(answers), []
+
+    class Mirror(BaseHTTPRequestHandler):
+        def do_HEAD(self) -> None:  # noqa: N802
+            seen.append(self.command)
+            self.send_response(left.pop(0))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        do_GET = do_HEAD  # noqa: N815
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A003
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), Mirror)
+    thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+    thread.start()
+    try:
+        source = f"http://127.0.0.1:{server.server_address[1]}"
+        if isinstance(exists, str):
+            with pytest.raises(dem.DemSourceError, match=exists):
+                dem.tile_exists(source, KEY, timeout=2)
+        else:
+            assert dem.tile_exists(source, KEY, timeout=2) is exists
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert seen == asked
+
+
+@pytest.mark.parametrize(
+    ("scheme", "refusal"),
+    # urllib's redirect handler refuses file: itself. It does pass ftp: on, and the opener has no handler for it.
+    [("file", "answered HTTP 302"), ("ftp", "unknown url type: ftp")],
+)
+def test_tile_exists_refuses_a_redirect_off_http(scheme: str, refusal: str) -> None:
     """A DEM source that 302s to file: or ftp: must not be followed."""
+    import socket
     from http.server import BaseHTTPRequestHandler, HTTPServer
     from threading import Thread
 
@@ -135,15 +191,21 @@ def test_tile_exists_refuses_a_redirect_off_http(location: str) -> None:
         def log_message(self, format: str, *args: object) -> None:  # noqa: A003
             return
 
+    # A live listener, so a followed ftp: redirect would connect instead of failing for want of a server.
+    ftp = socket.create_server(("127.0.0.1", 0))
+    ftp.setblocking(False)
+    location = {"file": "file:///etc/passwd", "ftp": f"ftp://127.0.0.1:{ftp.getsockname()[1]}/x"}[scheme]
     server = HTTPServer(("127.0.0.1", 0), Redirect)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
         source = f"http://127.0.0.1:{server.server_address[1]}"
-        # urllib refuses a file: redirect as HTTP 302; an ftp: redirect has no handler. Neither is followed.
-        with pytest.raises(dem.DemSourceError):
+        with pytest.raises(dem.DemSourceError, match=refusal):
             dem.tile_exists(source, KEY, timeout=2)
+        with pytest.raises(BlockingIOError):  # nothing ever connected
+            ftp.accept()
     finally:
+        ftp.close()
         server.shutdown()
         thread.join(timeout=2)
 

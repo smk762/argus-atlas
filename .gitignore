@@ -35,3 +35,4 @@ deploy/gcp/**/.build/
 deploy/gcp/**/*.tfstate
 deploy/gcp/**/*.tfstate.*
 deploy/gcp/**/*.tfvars
+deploy/gcp/**/*.tfvars.json

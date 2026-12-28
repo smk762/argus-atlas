@@ -15,8 +15,9 @@ variable "bucket_location" {
 }
 
 variable "zone" {
-  type    = string
-  default = "us-central1-a"
+  description = "Zone inside var.region; defaults to ${var.region}-a."
+  type        = string
+  default     = null
 }
 
 variable "machine_type" {

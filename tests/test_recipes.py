@@ -96,17 +96,57 @@ def test_digest_covers_defaults() -> None:
     assert recipe_record(a).recipe == a
 
 
+def _upstream_placeholders(graph: dict[str, dict], link: object) -> set[str]:
+    """Collect every ``$placeholder`` string feeding a ComfyUI node input link."""
+    if not (isinstance(link, list) and link and isinstance(link[0], str) and link[0] in graph):
+        return set()
+    found: set[str] = set()
+    seen: set[str] = set()
+    stack = [link[0]]
+    while stack:
+        node_id = stack.pop()
+        if node_id in seen:
+            continue
+        seen.add(node_id)
+        for val in graph[node_id].get("inputs", {}).values():
+            if isinstance(val, str) and val.startswith("$"):
+                found.add(val)
+            elif isinstance(val, list) and val and isinstance(val[0], str) and val[0] in graph:
+                stack.append(val[0])
+    return found
+
+
+def _assert_seam_mask_wiring(graph: dict[str, dict]) -> None:
+    sampler = next(n for n in graph.values() if n["class_type"] == "KSampler")
+    mask_node = graph[sampler["inputs"]["latent_image"][0]]
+    assert mask_node["class_type"] == "SetLatentNoiseMask"
+    samples_placeholders = _upstream_placeholders(graph, mask_node["inputs"].get("samples"))
+    mask_placeholders = _upstream_placeholders(graph, mask_node["inputs"].get("mask"))
+    assert "$seam_init" in samples_placeholders and "$seam_mask" not in samples_placeholders, samples_placeholders
+    assert "$seam_mask" in mask_placeholders and "$seam_init" not in mask_placeholders, mask_placeholders
+
+
 @pytest.mark.parametrize("name", [EXAMPLE_TEMPLATE_SEAM, EXAMPLE_TEMPLATE_SEAM_NOLORA])
 def test_seam_templates_mask_the_latent(name: str) -> None:
     graph = example_template(name)
     used = placeholders_used(graph)
     assert set(REQUIRED_PLACEHOLDERS) <= used and {"$seam_init", "$seam_mask"} <= used
     assert ("$lora" in used) == (name == EXAMPLE_TEMPLATE_SEAM)
+    _assert_seam_mask_wiring(graph)
     sampler = next(n for n in graph.values() if n["class_type"] == "KSampler")
-    mask_node = graph[sampler["inputs"]["latent_image"][0]]
-    assert mask_node["class_type"] == "SetLatentNoiseMask"
     knobs = (sampler["inputs"]["sampler_name"], sampler["inputs"]["scheduler"])
     assert knobs == ("$sampler", "$scheduler"), "the recipe's sampler and scheduler reach the graph"
+
+
+def test_seam_mask_wiring_check_catches_swapped_inputs() -> None:
+    graph = json.loads(json.dumps(example_template(EXAMPLE_TEMPLATE_SEAM)))
+    mask_node = next(n for n in graph.values() if n["class_type"] == "SetLatentNoiseMask")
+    mask_node["inputs"]["samples"], mask_node["inputs"]["mask"] = (
+        mask_node["inputs"]["mask"],
+        mask_node["inputs"]["samples"],
+    )
+    with pytest.raises(AssertionError):
+        _assert_seam_mask_wiring(graph)
 
 
 EXAMPLE_RECIPES = sorted(

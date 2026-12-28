@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -29,7 +30,12 @@ def _assert_every_job_waits_for_guard(jobs: dict[str, dict]) -> None:
         condition = str(spec.get("if", ""))
         assert "always()" not in condition, job
         assert "failure()" not in condition or f"needs.{GUARD}.result == 'success'" in condition, job
-        assert "!cancelled()" not in condition or ".result == 'success'" in condition, job
+        if "!cancelled()" in condition:
+            needs = spec.get("needs", [])
+            direct = {needs} if isinstance(needs, str) else set(needs)
+            checked = set(re.findall(r"needs\.([A-Za-z0-9_-]+)\.result\s*==\s*'success'", condition))
+            guarded = {dep for dep in checked if dep in direct and (dep == GUARD or GUARD in _needs(dep, jobs))}
+            assert guarded, job
 
 
 def test_every_release_job_waits_for_the_tag_guard() -> None:
@@ -43,7 +49,14 @@ def test_id_token_write_is_scoped_to_pypi_publish_jobs() -> None:
     assert id_token_jobs == {"publish-testpypi", "publish-pypi"}, id_token_jobs
 
 
-@pytest.mark.parametrize("bad_if", ["failure()", "failure() || cancelled()"])
+@pytest.mark.parametrize(
+    "bad_if",
+    [
+        "failure()",
+        "failure() || cancelled()",
+        "!cancelled() && needs.other_job.result == 'success'",
+    ],
+)
 def test_guard_check_rejects_failure_conditions(bad_if: str) -> None:
     jobs = {GUARD: {}, "publish": {"needs": GUARD, "if": bad_if}}
     with pytest.raises(AssertionError, match="publish"):

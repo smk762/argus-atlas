@@ -215,6 +215,21 @@ def tile_source(job_dir: Path, sidecar: JobSidecar) -> tuple[Path, Grid]:
     return job_dir / sidecar.chunk.image.path, sidecar.chunk.inner
 
 
+def _save_tiles_sidecar(job_dir: Path, record: TilesRecord, elapsed: float) -> None:
+    """Write the tiles record without dropping a labels or bake save that landed during tiling.
+
+    ``tile_job`` holds its sidecar from before the long gdal2tiles run. ``save_sidecar`` locks
+    the write, but a stale in-memory copy would still replace ``job.json``. Re-read under the
+    lock and keep everything tiling does not own.
+    """
+    from argus_atlas.jobs import load_sidecar, save_sidecar, sidecar_lock
+
+    with sidecar_lock(job_dir):
+        current = load_sidecar(job_dir)
+        merged = current.model_copy(update={"tiles": record, "timings": {**current.timings, "tiles": elapsed}})
+        save_sidecar(job_dir, merged, locked=True)
+
+
 def tile_job(
     job_dir: Path,
     sidecar: JobSidecar,
@@ -225,7 +240,6 @@ def tile_job(
 ) -> TilesRecord:
     """Gate the job's raster again, cut its archive, and record it (and its timing) in ``job.json``."""
     from argus_atlas.georef import verify_alignment
-    from argus_atlas.jobs import save_sidecar
 
     started = time.perf_counter()
     tif, grid = tile_source(job_dir, sidecar)
@@ -253,9 +267,10 @@ def tile_job(
         extra_metadata={**bake_metadata(sidecar), **source_metadata(sources)},
         sliver_px=CHUNK_SLIVER_PX if sidecar.chunk is not None else 0.0,
     ).model_copy(update={"attribution": credit or None})
+    elapsed = round(time.perf_counter() - started, 3)
     sidecar.tiles = record
-    sidecar.timings = {**sidecar.timings, "tiles": round(time.perf_counter() - started, 3)}
-    save_sidecar(job_dir, sidecar)
+    sidecar.timings = {**sidecar.timings, "tiles": elapsed}
+    _save_tiles_sidecar(job_dir, record, elapsed)
     return record
 
 

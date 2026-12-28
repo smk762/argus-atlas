@@ -166,6 +166,25 @@ def test_osm_route_writes_under_dem_dir(roots: dict[str, Path]) -> None:
     assert c.post("/bake/stream", json={"job_id": "x", "checkpoint": "c"}).status_code == 403
 
 
+@pytest.mark.parametrize("bad_json", ["null", "[1, 2, 3]", '{"layers": null}', '{"layers": ["water"]}'])
+def test_inputs_skips_non_object_osm_manifest(roots: dict[str, Path], bad_json: str) -> None:
+    bad_dir = roots["dem"] / "osm" / "broken"
+    bad_dir.mkdir(parents=True)
+    (bad_dir / "osm.json").write_text(bad_json, encoding="utf-8")
+
+    good_dir = roots["dem"] / "osm" / "good"
+    good_dir.mkdir(parents=True)
+    (good_dir / "osm.json").write_text(
+        json.dumps({"bbox": "0,0,1,1", "zoom": 10, "layers": {"water": {"path": "water.geojson"}}}),
+        encoding="utf-8",
+    )
+
+    c = TestClient(create_app(jobs_dir=roots["jobs"], dem_dir=roots["dem"], models_dir=roots["models"]))
+    resp = c.get("/inputs")
+    assert resp.status_code == 200, resp.text
+    assert [e["name"] for e in resp.json()["osm"]] == ["osm/good"]
+
+
 def test_concurrent_osm_requests_for_the_same_name_are_claimed(
     roots: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:

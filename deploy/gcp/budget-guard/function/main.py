@@ -12,10 +12,50 @@ import functions_framework
 from googleapiclient import discovery
 
 
+_TRANSIENT_403_REASONS = frozenset({
+    "rateLimitExceeded",
+    "userRateLimitExceeded",
+    "quotaExceeded",
+    "dailyLimitExceeded",
+    "RATE_LIMIT_EXCEEDED",
+    "QUOTA_EXCEEDED",
+})
+
+
+def _error_reasons(exc: Exception) -> set[str]:
+    """Extract GCP API error reason strings from HttpError.error_details or JSON content."""
+    reasons: set[str] = set()
+    details = getattr(exc, "error_details", None)
+    if isinstance(details, list):
+        for item in details:
+            if isinstance(item, dict) and isinstance(item.get("reason"), str):
+                reasons.add(item["reason"])
+    content = getattr(exc, "content", None)
+    if isinstance(content, (bytes, str)) and content:
+        try:
+            body = json.loads(content)
+        except ValueError:
+            body = None
+        if isinstance(body, dict):
+            err = body.get("error")
+            if isinstance(err, dict):
+                for key in ("errors", "details"):
+                    entries = err.get(key)
+                    if isinstance(entries, list):
+                        for item in entries:
+                            if isinstance(item, dict) and isinstance(item.get("reason"), str):
+                                reasons.add(item["reason"])
+    return reasons
+
+
 def _is_permanent_error(exc: Exception) -> bool:
-    """403/404 on a specific project (inaccessible or missing) will not succeed on retry."""
+    """404 or non-throttling 403 on a specific project (inaccessible or missing) will not succeed on retry."""
     status = getattr(getattr(exc, "resp", None), "status", None)
-    return status in (403, 404)
+    if status == 404:
+        return True
+    if status == 403:
+        return not (_error_reasons(exc) & _TRANSIENT_403_REASONS)
+    return False
 
 
 @functions_framework.cloud_event

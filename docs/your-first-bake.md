@@ -34,13 +34,13 @@ atlas pins the checkpoint and LoRA by SHA256, so `$ATLAS_MODELS_HOST` must be **
 The packaged templates name a placeholder ControlNet, `diffusers_xl_depth_full.safetensors`. ComfyUI rejects it with `value_not_in_list` unless you have that file, so render a copy and edit its `ControlNetLoader` node:
 
 ```bash
-for t in EXAMPLE_TEMPLATE_COMPOSITE EXAMPLE_TEMPLATE_SEAM_NOLORA; do
+for t in EXAMPLE_TEMPLATE_COMPOSITE EXAMPLE_TEMPLATE_SEAM_NOLORA EXAMPLE_TEMPLATE; do
   docker compose run --rm atlas python -c \
     "import argus_atlas.backends.workflow as w, json; print(json.dumps(w.example_template(w.$t), indent=2))"
 done
 ```
 
-Save the first output as `$ATLAS_RECIPES_HOST/atlas-composite.json` and the second as `$ATLAS_RECIPES_HOST/atlas-seam-nolora.json`, then in both:
+Save the three outputs as `$ATLAS_RECIPES_HOST/atlas-composite.json`, `$ATLAS_RECIPES_HOST/atlas-seam-nolora.json`, and `$ATLAS_RECIPES_HOST/atlas-lora.json`, then patch all three:
 
 ```bash
 sed -i 's|diffusers_xl_depth_full.safetensors|controlnet-union-sdxl/diffusion_pytorch_model_promax.safetensors|' \
@@ -118,4 +118,4 @@ rsync -av ./models/loras/ <GPU_HOST>:<GPU_HOST_MODELS_DIR>/loras/
 
 `<GPU_HOST_MODELS_DIR>` is the path `ATLAS_MODELS_HOST` has in the GPU host's `.env`, written out: neither your shell nor the remote one has that variable set. On the GPU host itself, copy into that directory without the `<GPU_HOST>:`.
 
-Bake with the LoRA template (`EXAMPLE_TEMPLATE`, patched as above), `--lora <name> --lora-weight 0.5`, and the LoRA's trigger word in `--prompt`. At 0.8 the Fantasy Map LoRA starts to fight the ControlNet (shorelines soften); 0.5 keeps its style with crisp geometry.
+Bake with the patched LoRA template (`--workflow /data/recipes/atlas-lora.json`, rendered from `EXAMPLE_TEMPLATE` above), `--lora <name> --lora-weight 0.5`, and the LoRA's trigger word in `--prompt`. At 0.8 the Fantasy Map LoRA starts to fight the ControlNet (shorelines soften); 0.5 keeps its style with crisp geometry.

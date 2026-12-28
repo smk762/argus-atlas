@@ -572,6 +572,14 @@ def test_first_bake_does_not_pass_civitai_token_inline() -> None:
     assert "read -rs" in text and "export CIVITAI_TOKEN" in text
 
 
+def test_first_bake_patches_lora_template() -> None:
+    text = (ROOT / "docs" / "your-first-bake.md").read_text(encoding="utf-8")
+    patch_section = text.split("## Point a template at your ControlNet", 1)[1].split("## ", 1)[0]
+    assert "EXAMPLE_TEMPLATE" in patch_section
+    assert "atlas-lora.json" in patch_section
+    assert "--workflow /data/recipes/atlas-lora.json" in text
+
+
 def test_opsec_denylist_is_never_exposed_to_pr_test_job() -> None:
     jobs = _workflow("ci.yml")["jobs"]
     assert "OPSEC_DENYLIST" not in (jobs["test"].get("env") or {})

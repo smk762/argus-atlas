@@ -57,7 +57,7 @@ def test_env_variants_are_ignored_and_the_example_is_kept() -> None:
     if not _is_git_worktree(ROOT):
         pytest.skip("tree is not a git checkout")
     ignored = subprocess.run(["git", "check-ignore", "-q", ".env.local"], cwd=ROOT, check=False)
-    kept = subprocess.run(["git", "check-ignore", "-q", ".env.example"], cwd=ROOT, check=False)
+    kept = subprocess.run(["git", "check-ignore", "--no-index", "-q", ".env.example"], cwd=ROOT, check=False)
     assert ignored.returncode == 0
     assert kept.returncode == 1
 

@@ -141,8 +141,36 @@ def test_bake_zone_defaults_from_region() -> None:
     assert "var.zone" not in outputs and "local.zone" in outputs
 
 
+def _hcl_block(text: str, header: str) -> str:
+    """Return the body of the HCL block starting with *header*, bounded by its matching closing brace."""
+    start = text.index(header) + len(header)
+    depth = 1
+    for i in range(start, len(text)):
+        ch = text[i]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:i]
+    raise AssertionError(f"unclosed HCL block: {header}")
+
+
 def test_bake_vm_depends_on_r2_token_iam() -> None:
     main = (ROOT / "deploy" / "gcp" / "bake" / "main.tf").read_text(encoding="utf-8")
-    instance = main.split('resource "google_compute_instance" "bake" {', 1)[1]
+    instance = _hcl_block(main, 'resource "google_compute_instance" "bake" {')
     depends = instance.split("depends_on", 1)[1].split("]", 1)[0]
     assert "google_secret_manager_secret_iam_member.r2_token" in depends, depends
+
+
+def test_hcl_block_does_not_leak_into_subsequent_resources() -> None:
+    sample = (
+        'resource "google_compute_instance" "bake" {\n'
+        "  metadata = { a = 1 }\n"
+        "}\n"
+        'resource "google_compute_instance" "other" {\n'
+        "  depends_on = [google_secret_manager_secret_iam_member.r2_token]\n"
+        "}\n"
+    )
+    block = _hcl_block(sample, 'resource "google_compute_instance" "bake" {')
+    assert "depends_on" not in block

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import math
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -186,6 +187,10 @@ def fetch_dem(
     it with sea level (Copernicus leaves out all-ocean tiles) as long as one tile exists.
     With *cover* the window snaps outward, so the output contains all of *bbox*; that can
     reach half a pixel into a tile the bbox itself does not touch, which is then fetched too.
+
+    The clip is staged beside *out* and published only after gdalwarp succeeds. The previous
+    manifest is removed before that swap, so a failure, timeout or kill cannot leave a partial
+    raster — or one for another bbox — under the old ``<out>.json``.
     """
     if out.suffix.lower() not in (".tif", ".tiff"):
         raise AtlasError(f"the DEM is written as GeoTIFF: {out} must end in .tif")
@@ -211,22 +216,36 @@ def fetch_dem(
         bounds = snap_inward(bbox, origin, res)
     locations = [tile_location(source, k) for k in present]
     out.parent.mkdir(parents=True, exist_ok=True)
-    command = gdal_ops.run(gdal_ops.dem_clip_argv(locations, out, bounds, res, fill=SEA_LEVEL))
-    manifest = {
-        "source": source,
-        "product": "Copernicus GLO-30 DSM",
-        "attribution": ATTRIBUTION,
-        "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "bbox": bbox.as_text(),
-        "snap": "outward" if cover else "inward",
-        "bounds": [round(v, 9) for v in bounds],
-        "resolution": list(res),
-        "tiles": present,
-        "missing": missing,
-        "filled": SEA_LEVEL if missing else None,
-        "output": {"path": out.name, "sha256": sha256_file(out), "bytes": out.stat().st_size},
-        "commands": [command.model_dump()],
-    }
-    out.with_suffix(".json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    # gdalwarp -overwrite truncates its destination in place. A failure, timeout or kill would
+    # then leave a partial raster (or another bbox) beside the previous manifest, and block_dem
+    # would reuse it. Stage the clip and publish only once it has succeeded.
+    with tempfile.TemporaryDirectory(dir=out.parent, prefix=".dem-stage-") as stage_name:
+        staged = Path(stage_name) / out.name
+        command = gdal_ops.run(gdal_ops.dem_clip_argv(locations, staged, bounds, res, fill=SEA_LEVEL))
+        recorded = command.model_dump()
+        recorded["argv"] = [str(out) if arg == str(staged) else arg for arg in recorded["argv"]]
+        manifest = {
+            "source": source,
+            "product": "Copernicus GLO-30 DSM",
+            "attribution": ATTRIBUTION,
+            "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "bbox": bbox.as_text(),
+            "snap": "outward" if cover else "inward",
+            "bounds": [round(v, 9) for v in bounds],
+            "resolution": list(res),
+            "tiles": present,
+            "missing": missing,
+            "filled": SEA_LEVEL if missing else None,
+            "output": {"path": out.name, "sha256": sha256_file(staged), "bytes": staged.stat().st_size},
+            "commands": [recorded],
+        }
+        manifest_tmp = Path(stage_name) / out.with_suffix(".json").name
+        manifest_tmp.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        manifest_dst = out.with_suffix(".json")
+        # Remove the old manifest before the swap, so a kill mid-publish cannot leave bbox A's
+        # dem.json describing bbox B's dem.tif.
+        manifest_dst.unlink(missing_ok=True)
+        staged.replace(out)
+        manifest_tmp.replace(manifest_dst)
     logger.info("dem.done", tiles=present, missing=missing, bytes=manifest["output"]["bytes"])
     return manifest

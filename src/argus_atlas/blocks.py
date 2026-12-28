@@ -273,6 +273,21 @@ def _covering(previous: dict, bbox: BBox) -> BBox | None:
     return have if inside else None
 
 
+def _dem_matches(out: Path, previous: dict) -> bool:
+    """Whether *out* still has the sha256 the manifest recorded, when it recorded one.
+
+    A manifest with no digest keeps the previous reuse rule. A recorded digest that
+    does not match the file means the raster was replaced under that manifest.
+    """
+    output = previous.get("output")
+    if not isinstance(output, dict):
+        return True
+    expected = output.get("sha256")
+    if not isinstance(expected, str):
+        return True
+    return sha256_file(out) == expected
+
+
 def block_dem(
     bbox: BBox,
     inputs: Path,
@@ -282,12 +297,18 @@ def block_dem(
     max_tiles: int | None = None,
     log: LogSink | None = None,
 ) -> Path:
-    """``<inputs>/dem.tif`` covering *bbox*: reused while its manifest's box contains it, else fetched."""
+    """``<inputs>/dem.tif`` covering *bbox*: reused while its manifest's box contains it and any recorded sha256 matches."""
     from argus_atlas.dem import MAX_TILES, fetch_dem
 
     out = inputs / "dem.tif"
     previous = _manifest(out.with_suffix(".json"))
-    if out.is_file() and previous and previous.get("snap") == "outward" and _covering(previous, bbox):
+    if (
+        out.is_file()
+        and previous
+        and previous.get("snap") == "outward"
+        and _covering(previous, bbox)
+        and _dem_matches(out, previous)
+    ):
         if log:
             log(f"dem: reusing {out}")
         return out

@@ -188,6 +188,15 @@ def test_space_peek_ignores_interactive_controls(target: dict) -> None:
 
 @pytest.mark.parametrize("leave", ["blur", "hide"])
 def test_space_peek_resets_when_window_loses_focus(leave: str) -> None:
+    base_opacity = 0.8
+    page = _run(
+        {"a": _job("a")},
+        ("load", "a"),
+        ("keydown", {"code": "Space", "target": {"tagName": "BODY"}}),
+    )
+    assert page["prevented"] == [True]
+    assert page["paint"]["atlas-fantasy:raster-opacity"] == pytest.approx(0.0)
+
     page = _run(
         {"a": _job("a")},
         ("load", "a"),
@@ -195,7 +204,7 @@ def test_space_peek_resets_when_window_loses_focus(leave: str) -> None:
         (leave, None),
     )
     assert page["prevented"] == [True]
-    assert page["paint"]["atlas-fantasy:raster-opacity"] == pytest.approx(0.8)
+    assert page["paint"]["atlas-fantasy:raster-opacity"] == pytest.approx(base_opacity)
 
 
 def test_reopened_local_file_with_same_name_and_size_gets_fresh_cache_key() -> None:

@@ -228,13 +228,23 @@ def create_app(
     if cors:
         from fastapi.middleware.cors import CORSMiddleware
 
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=origins,
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
+        if "*" in origins:
+            # Wildcard CORS must never enable credentials: Starlette otherwise echoes any Origin with credentials.
+            app.add_middleware(
+                CORSMiddleware,
+                allow_origins=["*"],
+                allow_credentials=False,
+                allow_methods=["*"],
+                allow_headers=["*"],
+            )
+        elif named:
+            app.add_middleware(
+                CORSMiddleware,
+                allow_origins=named,
+                allow_credentials=True,
+                allow_methods=["*"],
+                allow_headers=["*"],
+            )
 
     # Job ids some route is writing (controls, bake, tiles) or deleting. A purge refuses a busy job and
     # claims the one it deletes, so a bake cannot start in a directory that is being removed.

@@ -31,9 +31,9 @@ jobs:
         with:
           enable-cache: true
       - name: ruff check
-        run: uvx ruff@0.15.16 check src/ tests/
+        run: uvx ruff@0.15.16 check .
       - name: ruff format --check
-        run: uvx ruff@0.15.16 format --check src/ tests/
+        run: uvx ruff@0.15.16 format --check .
 
   docs:
     # docs/cli.md is generated from the Typer app; the UIs import it at dev HEAD,
@@ -78,7 +78,7 @@ jobs:
 
   opsec-denylist:
     # Only expose OPSEC_DENYLIST on trusted pushes to dev/main, never to unreviewed PR test code.
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

@@ -43,12 +43,6 @@
  ],
  "entries": [
   {
-   "rule": "cortex-fs-copy",
-   "path": "src/argus_atlas/config.py",
-   "text": "def resolve_under_root(root: Path, candidate: str, label: str = \"path\") -> Path:",
-   "count": 1
-  },
-  {
    "rule": "dockerfile-user-copy",
    "path": "tests/test_rules.py",
    "text": "users = re.findall(r\"^\\s*USER\\s+(\\S+)\", stages[-1], re.IGNORECASE | re.MULTILINE)",
@@ -58,18 +52,6 @@
    "rule": "entrypoints-on-top",
    "path": "src/argus_atlas/cli.py",
    "text": "\"\"\"argus-atlas CLI \u2014 ``doctor``, ``dem``, ``osm``, ``controls``, ``bake``, ``tiles``, ``chunk``, ``labels``, ``inspect``, ``serve``.",
-   "count": 1
-  },
-  {
-   "rule": "inline-atomic-write",
-   "path": "src/argus_atlas/jobs.py",
-   "text": "tmp.replace(path)",
-   "count": 1
-  },
-  {
-   "rule": "inline-atomic-write",
-   "path": "src/argus_atlas/labels.py",
-   "text": "tmp_out.replace(out)",
    "count": 1
   },
   {

@@ -29,10 +29,11 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-from datetime import UTC, datetime
 from pathlib import Path
 
 import structlog
+from argus_cortex.fs import write_atomic
+from argus_cortex.timestamps import utc_now_iso
 
 from argus_atlas import gdal_ops
 from argus_atlas.hashing import sha256_file
@@ -183,9 +184,7 @@ def build_labels(source: Path, bbox: BBox, zoom: int, out: Path, *, layer: str |
         features = json.loads(raw.read_text(encoding="utf-8")).get("features") or []
     kept, scheme, dropped = rank_features(features, bbox, zoom)
     collection = {"type": "FeatureCollection", "features": kept}
-    tmp_out = out.with_name(out.name + ".tmp")
-    tmp_out.write_text(json.dumps(collection, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp_out.replace(out)
+    write_atomic(out, json.dumps(collection, ensure_ascii=False) + "\n", mode=0o644)
     manifest = {
         "source": {
             "path": str(source.resolve()),
@@ -201,10 +200,10 @@ def build_labels(source: Path, bbox: BBox, zoom: int, out: Path, *, layer: str |
         "count": len(kept),
         "dropped": dropped,
         "output": {"path": out.name, "sha256": sha256_file(out)},
-        "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "created_at": utc_now_iso(),
         "commands": [command.model_dump()],
     }
-    manifest_path(out).write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_atomic(manifest_path(out), json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", mode=0o644)
     logger.info("labels.done", count=len(kept), scheme=scheme, cutoff=manifest["cutoff"], dropped=dropped)
     return manifest
 

@@ -166,6 +166,25 @@ def test_osm_route_writes_under_dem_dir(roots: dict[str, Path]) -> None:
     assert c.post("/bake/stream", json={"job_id": "x", "checkpoint": "c"}).status_code == 403
 
 
+@pytest.mark.parametrize("bad_json", ["null", "[1, 2, 3]", '{"layers": null}', '{"layers": ["water"]}'])
+def test_inputs_skips_non_object_osm_manifest(roots: dict[str, Path], bad_json: str) -> None:
+    bad_dir = roots["dem"] / "osm" / "broken"
+    bad_dir.mkdir(parents=True)
+    (bad_dir / "osm.json").write_text(bad_json, encoding="utf-8")
+
+    good_dir = roots["dem"] / "osm" / "good"
+    good_dir.mkdir(parents=True)
+    (good_dir / "osm.json").write_text(
+        json.dumps({"bbox": "0,0,1,1", "zoom": 10, "layers": {"water": {"path": "water.geojson"}}}),
+        encoding="utf-8",
+    )
+
+    c = TestClient(create_app(jobs_dir=roots["jobs"], dem_dir=roots["dem"], models_dir=roots["models"]))
+    resp = c.get("/inputs")
+    assert resp.status_code == 200, resp.text
+    assert [e["name"] for e in resp.json()["osm"]] == ["osm/good"]
+
+
 def test_concurrent_osm_requests_for_the_same_name_are_claimed(
     roots: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -301,10 +320,22 @@ def test_403_keeps_cors_headers(roots: dict[str, Path]) -> None:
     refused = app.post("/bake/stream", json={}, headers={"Origin": "http://studio.local"})
     assert refused.status_code == 403
     assert refused.headers["access-control-allow-origin"] == "http://studio.local"
+    assert refused.headers.get("access-control-allow-credentials") == "true"
     preflight = app.options(
         "/bake/stream", headers={"Origin": "http://studio.local", "Access-Control-Request-Method": "POST"}
     )
     assert preflight.status_code == 200
+
+
+@pytest.mark.parametrize("configured", [["*"], ["http://studio.local", "*"]])
+def test_wildcard_cors_does_not_enable_credentials_or_reflect_origin(
+    roots: dict[str, Path], configured: list[str]
+) -> None:
+    app = TestClient(create_app(jobs_dir=roots["jobs"], dem_dir=roots["dem"], cors=True, cors_origins=configured))
+    resp = app.get("/jobs", headers={"Origin": "https://evil.example"})
+    assert resp.status_code == 200
+    assert resp.headers.get("access-control-allow-origin") == "*"
+    assert "access-control-allow-credentials" not in resp.headers
 
 
 def test_controls_path_escape_is_400(client: TestClient, roots: dict[str, Path]) -> None:

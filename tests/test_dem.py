@@ -343,11 +343,13 @@ def test_failed_dem_refetch_keeps_previous_raster_and_manifest(tmp_path: Path, m
     monkeypatch.setattr(dem.gdal_ops, "require_gdal", lambda: None)
     monkeypatch.setattr(dem, "_lattice", lambda _location: ((0.0, 1.0), (0.01, 0.01)))
     seen: list[Path] = []
+    executed_argvs: list[list[str]] = []
 
     def run_for(tag: str, *, fail: bool = False):  # noqa: ANN202
         def fake_run(argv: list[str]) -> GdalCommand:
             dst = Path(argv[-1])
             seen.append(dst)
+            executed_argvs.append([str(arg) for arg in argv])
             # What ``gdalwarp -overwrite`` does to its destination before it fails or is killed.
             dst.write_bytes(b"PARTIAL-" + tag.encode())
             if fail:
@@ -365,9 +367,12 @@ def test_failed_dem_refetch_keeps_previous_raster_and_manifest(tmp_path: Path, m
     manifest_a = json.loads((inputs / "dem.json").read_text(encoding="utf-8"))
     assert manifest_a["bbox"] == box_a.as_text()
     assert manifest_a["output"]["sha256"] == sha256_file(out)
-    assert str(out) in manifest_a["commands"][0]["argv"]
-    assert not any(".dem-stage-" in arg for arg in manifest_a["commands"][0]["argv"])
+    # The warp writes to a temporary stage path, and dem.json intentionally rewrites only that
+    # destination arg to the published dem.tif so provenance does not point at a deleted temp dir.
     assert seen[-1] != out  # the warp itself must not truncate the published raster
+    expected_argv = [str(out) if arg == str(seen[-1]) else arg for arg in executed_argvs[-1]]
+    assert manifest_a["commands"][0]["argv"] == expected_argv
+    assert not any(".dem-stage-" in arg for arg in manifest_a["commands"][0]["argv"])
 
     monkeypatch.setattr(dem.gdal_ops, "run", run_for("B", fail=True))
     with pytest.raises(dem.gdal_ops.GdalError, match="gdalwarp timed out"):

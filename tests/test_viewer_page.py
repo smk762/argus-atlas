@@ -14,8 +14,8 @@ PAGE = Path(__file__).resolve().parents[1] / "examples" / "viewer.html"
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
 HARNESS = r"""
-const { script, jobs, steps, labelsStatus } = JSON.parse(require("fs").readFileSync(0, "utf8"));
-const elements = {}, held = {}, mapOn = {}, winOn = {}, docOn = {}, addedArchives = [];
+const { script, jobs, steps, labelsStatus, search } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const elements = {}, held = {}, mapOn = {}, winOn = {}, docOn = {}, addedArchives = [], fetches = [];
 const element = () => {
   const on = {};
   return { value: "80", innerHTML: "", textContent: "", checked: true, disabled: false, classList: { toggle() {} },
@@ -33,7 +33,7 @@ globalThis.document = {
 globalThis.window = {
   addEventListener: (kind, fn) => { (winOn[kind] ??= []).push(fn); },
 };
-globalThis.location = { search: "", protocol: "http:", origin: "http://page" };
+globalThis.location = { search: search || "", protocol: "http:", origin: "http://page" };
 const sources = {}, layers = [{ id: "town", type: "symbol", "source-layer": "place" }, { id: "road", type: "symbol", "source-layer": "transportation_name" }];
 const visibility = {}, paint = {}, pmtilesKeys = [];
 class Map_ {
@@ -64,7 +64,19 @@ class PMTiles {
 globalThis.pmtiles = { Protocol: class { add(a) { addedArchives.push(a.source.getKey()); } }, PMTiles };
 get("server").value = "http://atlas";
 globalThis.fetch = async (url) => {
+  fetches.push(url);
   const parts = url.split("/");
+  if (parts[3] === "jobs" && parts.length === 4) {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        jobs: Object.keys(jobs).map((id) => ({
+          job_id: id, has_archive: true, width: 64, height: 64, native_zoom: 10, created_at: "2026-01-01T00:00:00Z",
+        })),
+      }),
+    };
+  }
   const id = parts[4];
   if (parts[5] === "labels") {
     const code = (labelsStatus && labelsStatus[id]) || 200;
@@ -96,13 +108,18 @@ const prevented = [];
       const f = { name: value.name, size: value.size, lastModified: value.lastModified ?? 0, slice: () => ({ arrayBuffer: async () => new ArrayBuffer(0) }) };
       get("file").fire("change", { target: { files: [f] } });
     }
+    if (step === "open-labels") {
+      const f = { name: value.name, text: async () => JSON.stringify(value.geojson) };
+      get("labels-file").fire("change", { target: { files: [f] } });
+    }
     await settle();
   }
+  await settle();
   const url = (id) => { const s = sources[id]; return s ? s.url || s.data : null; };
   console.log(JSON.stringify({
     fantasy: url("atlas-fantasy"), hillshade: url("atlas-hillshade"), labels: url("atlas-labels-dots"),
-    status: get("status").textContent, visibility, paint, prevented, pmtilesKeys, addedArchives,
-    hillshadeOff: get("show-hillshade").disabled, labelsOff: get("show-labels").disabled }));
+    status: get("status").textContent, visibility, paint, prevented, pmtilesKeys, addedArchives, fetches,
+    server: get("server").value, hillshadeOff: get("show-hillshade").disabled, labelsOff: get("show-labels").disabled }));
 })();
 """
 
@@ -116,9 +133,16 @@ def _job(name: str, *, hillshade: bool = True, labels: bool = True) -> dict:
     }
 
 
-def _run(jobs: dict[str, dict], *steps: tuple[str, object], labels_status: dict[str, int] | None = None) -> dict:
+def _run(
+    jobs: dict[str, dict],
+    *steps: tuple[str, object],
+    labels_status: dict[str, int] | None = None,
+    search: str = "",
+) -> dict:
     script = re.findall(r"<script>(.*?)</script>", PAGE.read_text(encoding="utf-8"), re.DOTALL)[-1]
-    request = json.dumps({"script": script, "jobs": jobs, "steps": steps, "labelsStatus": labels_status or {}})
+    request = json.dumps(
+        {"script": script, "jobs": jobs, "steps": steps, "labelsStatus": labels_status or {}, "search": search}
+    )
     proc = subprocess.run(["node", "-e", HARNESS], input=request, capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)
@@ -215,3 +239,31 @@ def test_reopened_local_file_with_same_name_and_size_gets_fresh_cache_key() -> N
     )
     assert len(page["pmtilesKeys"]) == 2
     assert page["pmtilesKeys"][0] != page["pmtilesKeys"][1], page["pmtilesKeys"]
+
+
+def test_opening_local_raster_preserves_local_labels_but_clears_server_labels() -> None:
+    local_fc = {"type": "FeatureCollection", "features": []}
+    page = _run(
+        {},
+        ("open-labels", {"name": "labels.geojson", "geojson": local_fc}),
+        ("open-file", {"name": "fantasy.pmtiles", "size": 4096}),
+    )
+    assert page["labels"] == local_fc and not page["labelsOff"]
+
+    from_server = _run(
+        {"a": _job("a", labels=True)},
+        ("load", "a"),
+        ("open-file", {"name": "fantasy.pmtiles", "size": 4096}),
+    )
+    assert from_server["labels"] is None and from_server["labelsOff"]
+
+
+def test_query_string_refuses_untrusted_server_origin_but_allows_loopback() -> None:
+    blocked = _run({"a": _job("a")}, search="?server=https://evil.example&job=a")
+    assert blocked["fetches"] == []
+    assert blocked["server"] == "http://atlas"
+    assert "untrusted" in blocked["status"].lower()
+
+    allowed = _run({"a": _job("a")}, search="?server=http://localhost:8105&job=a")
+    assert allowed["server"] == "http://localhost:8105"
+    assert any(u.startswith("http://localhost:8105/jobs") for u in allowed["fetches"])

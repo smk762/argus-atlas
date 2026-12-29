@@ -349,11 +349,21 @@ def test_origin_preserves_explicit_port_zero() -> None:
 
 
 def test_same_job_id_bakes_upload_distinct_control_names(tmp_path: Path, controls: dict[str, Path]) -> None:
+    other_controls = {"hillshade": write_png(tmp_path / "other-hillshade.png", GRID.width + 1, GRID.height)}
+    t1, t2 = FakeTransport(), FakeTransport()
+    req1 = BakeRequest(job_id="recipe-5-10-12", grid=GRID, params=PARAMS, controls=controls)
+    req2 = BakeRequest(job_id="recipe-5-10-12", grid=GRID, params=PARAMS, controls=other_controls)
+    _backend(t1, tmp_path).generate(req1, tmp_path / "a.png", lambda _m: None)
+    _backend(t2, tmp_path).generate(req2, tmp_path / "b.png", lambda _m: None)
+    assert t1.uploads[0][0] != t2.uploads[0][0]
+
+
+def test_identical_controls_reuse_content_addressed_upload_name(tmp_path: Path, controls: dict[str, Path]) -> None:
     t1, t2 = FakeTransport(), FakeTransport()
     req = BakeRequest(job_id="recipe-5-10-12", grid=GRID, params=PARAMS, controls=controls)
     _backend(t1, tmp_path).generate(req, tmp_path / "a.png", lambda _m: None)
     _backend(t2, tmp_path).generate(req, tmp_path / "b.png", lambda _m: None)
-    assert t1.uploads[0][0] != t2.uploads[0][0]
+    assert t1.uploads[0][0] == t2.uploads[0][0]
 
 
 def test_timeout_cancels_comfyui_prompt_before_releasing_lease(tmp_path: Path, controls: dict[str, Path]) -> None:

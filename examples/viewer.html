@@ -229,6 +229,7 @@
 
   // ---- Place names: a vector layer above everything, in a font the model never drew ----
   const INK = "#2b1d0e", PARCHMENT = "#f6f2e9";
+  let labelsSource = null;  // "server" | "file" | null
 
   function applyLabels() {
     if (!ready) return;
@@ -246,6 +247,7 @@
   }
 
   function clearLabels() {
+    labelsSource = null;
     if (map.getLayer(LABELS)) map.removeLayer(LABELS);
     removeLayer(LABEL_DOTS);
     $("show-labels").disabled = true;
@@ -294,6 +296,7 @@
     try {
       const fc = JSON.parse(await file.text());
       if (!(await showLabels(fc, current))) return;
+      labelsSource = "file";
       const n = (fc.features || []).length;
       // Nothing draped yet: frame the names themselves.
       const bounds = featuresBounds(fc);
@@ -359,6 +362,7 @@
         } else {
           const fc = await lres.json();
           if (!(await showLabels(fc, current))) return;
+          labelsSource = "server";
         }
       }
       const b = sidecar.bake;
@@ -378,7 +382,7 @@
     status(`Opening ${file.name}…`);
     try {
       disableHillshade();
-      clearLabels(); $("labels-file").value = "";  // a server job's names do not belong on another raster
+      if (labelsSource === "server") { clearLabels(); $("labels-file").value = ""; }
       await showArchive(new FileSource(file), file.name, current);
     } catch (err) {
       if (current()) status(`Cannot open ${file.name}: ${err.message}`, true);
@@ -407,11 +411,24 @@
   window.addEventListener("blur", endPeek);
   document.addEventListener("visibilitychange", () => { if (document.hidden) endPeek(); });
 
-  // ?server=...&job=... preloads a job; ?server alone lists jobs.
+  function isTrustedServer(raw) {
+    try {
+      const u = new URL(raw);
+      if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+      if (location.origin && location.origin !== "null" && u.origin === location.origin) return true;
+      return u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
+    } catch { return false; }
+  }
+
+  // ?server=...&job=... preloads a job only for a trusted origin (same origin or loopback).
   const q = new URLSearchParams(location.search);
-  if (q.get("server")) $("server").value = q.get("server");
-  if (q.get("job")) {
+  const qServer = q.get("server");
+  const serverTrusted = !qServer || isTrustedServer(qServer);
+  if (qServer && serverTrusted) $("server").value = qServer;
+  if (q.get("job") && serverTrusted) {
     connect().then(() => { $("job").value = q.get("job"); if ($("job").value) loadJob(); });
+  } else if (qServer && !serverTrusted) {
+    status("Ignored untrusted ?server= query parameter; enter the server URL and click Jobs to connect.", true);
   }
 })();
 </script>

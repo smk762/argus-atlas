@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
 
-JOBS = yaml.safe_load(
+WORKFLOW = yaml.safe_load(
     (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-)["jobs"]
+)
+JOBS = WORKFLOW["jobs"]
 GUARD = "tag-on-branch"
 
 
@@ -28,14 +30,40 @@ def _assert_every_job_waits_for_guard(jobs: dict[str, dict]) -> None:
         condition = str(spec.get("if", ""))
         assert "always()" not in condition, job
         assert "failure()" not in condition or f"needs.{GUARD}.result == 'success'" in condition, job
-        assert "!cancelled()" not in condition or ".result == 'success'" in condition, job
+        if "!cancelled()" in condition:
+            needs = spec.get("needs", [])
+            direct = {needs} if isinstance(needs, str) else set(needs)
+            checked = set(re.findall(r"needs\.([A-Za-z0-9_-]+)\.result\s*==\s*'success'", condition))
+            guarded = {dep for dep in checked if dep in direct and (dep == GUARD or GUARD in _needs(dep, jobs))}
+            assert guarded, job
 
 
 def test_every_release_job_waits_for_the_tag_guard() -> None:
     _assert_every_job_waits_for_guard(JOBS)
 
 
-@pytest.mark.parametrize("bad_if", ["failure()", "failure() || cancelled()"])
+def test_release_image_health_check_verifies_commit_matches_github_sha() -> None:
+    steps = JOBS["publish-image"]["steps"]
+    health_step = next(s for s in steps if "/health" in s.get("name", ""))
+    script = health_step["run"]
+    assert ".commit" in script and "GITHUB_SHA" in script
+
+
+def test_id_token_write_is_scoped_to_pypi_publish_jobs() -> None:
+    top_perms = WORKFLOW.get("permissions") or {}
+    assert "id-token" not in top_perms, top_perms
+    id_token_jobs = {name for name, spec in JOBS.items() if (spec.get("permissions") or {}).get("id-token") == "write"}
+    assert id_token_jobs == {"publish-testpypi", "publish-pypi"}, id_token_jobs
+
+
+@pytest.mark.parametrize(
+    "bad_if",
+    [
+        "failure()",
+        "failure() || cancelled()",
+        "!cancelled() && needs.other_job.result == 'success'",
+    ],
+)
 def test_guard_check_rejects_failure_conditions(bad_if: str) -> None:
     jobs = {GUARD: {}, "publish": {"needs": GUARD, "if": bad_if}}
     with pytest.raises(AssertionError, match="publish"):

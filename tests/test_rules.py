@@ -572,13 +572,93 @@ def test_first_bake_does_not_pass_civitai_token_inline() -> None:
     assert "read -rs" in text and "export CIVITAI_TOKEN" in text
 
 
-def test_opsec_denylist_is_never_exposed_to_pr_test_job() -> None:
-    jobs = _workflow("ci.yml")["jobs"]
-    assert "OPSEC_DENYLIST" not in (jobs["test"].get("env") or {})
-    secret_jobs = [name for name, job in jobs.items() if "OPSEC_DENYLIST" in (job.get("env") or {})]
+def test_first_bake_patches_lora_template() -> None:
+    text = (ROOT / "docs" / "your-first-bake.md").read_text(encoding="utf-8")
+    patch_section = text.split("## Point a template at your ControlNet", 1)[1].split("## ", 1)[0]
+    assert "EXAMPLE_TEMPLATE" in patch_section
+    assert "atlas-lora.json" in patch_section
+    assert "--workflow /data/recipes/atlas-lora.json" in text
+
+
+# Only scratch/temp-dir helpers and the test-only PNG writer may bypass write_atomic.
+_IN_PLACE_WRITE_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "src/argus_atlas/chunks.py",  # temp-dir footprints GeoJSON for gdal_rasterize
+        "src/argus_atlas/mosaic.py",  # temp-dir unpacked XYZ tile before packing/replace
+        "src/argus_atlas/png.py",  # test-only PNG writer helper
+    }
+)
+
+
+def test_product_files_use_write_atomic_not_in_place_writes() -> None:
+    offenders: list[str] = []
+    for path in sorted((ROOT / "src" / "argus_atlas").rglob("*.py")):
+        rel = path.relative_to(ROOT).as_posix()
+        if rel in _IN_PLACE_WRITE_ALLOWLIST:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in ("write_text", "write_bytes")
+            ):
+                offenders.append(f"{rel}:{node.lineno}: .{node.func.attr}()")
+    assert offenders == [], "use argus_cortex.fs.write_atomic for product files: " + ", ".join(offenders)
+
+
+_TRUSTED_PUSH_IF = "github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')"
+
+
+def _assert_opsec_denylist_protected(workflow: dict) -> None:
+    top_env = workflow.get("env") or {}
+    assert "OPSEC_DENYLIST" not in top_env, "OPSEC_DENYLIST must not be in workflow-level env"
+    assert "OPSEC_DENYLIST" not in yaml.safe_dump(top_env), "OPSEC_DENYLIST secret must not be in workflow-level env"
+
+    jobs = workflow["jobs"]
+    test_job = jobs["test"]
+    assert "OPSEC_DENYLIST" not in (test_job.get("env") or {})
+    for step in test_job.get("steps") or []:
+        assert "OPSEC_DENYLIST" not in (step.get("env") or {})
+    assert "OPSEC_DENYLIST" not in yaml.safe_dump(test_job)
+
+    secret_jobs = [name for name, job in jobs.items() if "OPSEC_DENYLIST" in yaml.safe_dump(job)]
     assert secret_jobs, "OPSEC_DENYLIST check must still run on trusted pushes"
     for name in secret_jobs:
-        assert jobs[name].get("if") == "github.event_name == 'push'", name
+        assert jobs[name].get("if") == _TRUSTED_PUSH_IF, name
+
+
+def test_opsec_denylist_is_never_exposed_to_pr_test_job() -> None:
+    _assert_opsec_denylist_protected(_workflow("ci.yml"))
+
+
+def test_opsec_denylist_guard_rejects_workflow_step_and_unscoped_push_exposure() -> None:
+    base = _workflow("ci.yml")
+
+    with_top_env = {**base, "env": {"OPSEC_DENYLIST": "${{ secrets.OPSEC_DENYLIST }}"}}
+    with pytest.raises(AssertionError):
+        _assert_opsec_denylist_protected(with_top_env)
+
+    test_with_step_env = {
+        **base["jobs"]["test"],
+        "steps": [
+            *(base["jobs"]["test"].get("steps") or []),
+            {"run": "echo hi", "env": {"OPSEC_DENYLIST": "${{ secrets.OPSEC_DENYLIST }}"}},
+        ],
+    }
+    with_step_env = {**base, "jobs": {**base["jobs"], "test": test_with_step_env}}
+    with pytest.raises(AssertionError):
+        _assert_opsec_denylist_protected(with_step_env)
+
+    unscoped = {
+        **base,
+        "jobs": {
+            **base["jobs"],
+            "opsec-denylist": {**base["jobs"]["opsec-denylist"], "if": "github.event_name == 'push'"},
+        },
+    }
+    with pytest.raises(AssertionError, match="opsec-denylist"):
+        _assert_opsec_denylist_protected(unscoped)
 
 
 def test_release_checks_image_health_before_pushing() -> None:

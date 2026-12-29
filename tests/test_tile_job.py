@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -127,25 +126,42 @@ def test_a_save_in_the_tiles_write_window_is_not_lost(tmp_path: Path, monkeypatc
     """The re-read and the write share the job.json lock, so a save between them is not overwritten."""
     job_dir, sidecar = _baked_job(tmp_path)
     real_load = jobs.load_sidecar
+    real_save = jobs.save_sidecar
     racers: list[threading.Thread] = []
+    racer_entered = threading.Event()
+    racer_saved = threading.Event()
+    order: list[str] = []
     _stub_gates(monkeypatch)
     monkeypatch.setattr("argus_atlas.tiles.build_tiles", lambda *_a, **_k: _tiles_record())
 
     def bake_saves() -> None:
         fresh = real_load(job_dir)
+        racer_entered.set()
         save_sidecar(job_dir, fresh.model_copy(update={"timings": {**fresh.timings, "bake": 1.5}}))
+        order.append("racer")
+        racer_saved.set()
+
+    def tracked_save(path: Path, sc: JobSidecar, **kwargs: object) -> Path:
+        out = real_save(path, sc, **kwargs)  # type: ignore[arg-type]
+        if threading.current_thread() is threading.main_thread():
+            order.append("tiles")
+        return out
 
     def load_and_race(path: Path) -> JobSidecar:
         loaded = real_load(path)
         if not racers:  # the re-read just before job.json is written
             racers.append(threading.Thread(target=bake_saves))
             racers[0].start()
-            time.sleep(0.3)  # without the lock the racer's save lands now, then is overwritten
+            assert racer_entered.wait(5), "racer thread never started"
+            # Without the lock, the racer completes its save right here and tile_job overwrites it.
+            assert not racer_saved.wait(0.05), "racer acquired save_sidecar while tile_job held the lock"
         return loaded
 
     monkeypatch.setattr(jobs, "load_sidecar", load_and_race)
+    monkeypatch.setattr(jobs, "save_sidecar", tracked_save)
     tile_job(job_dir, sidecar)
     assert racers, "tile_job never re-read job.json under the lock"
     racers[0].join(5)
     assert not racers[0].is_alive()
+    assert order == ["tiles", "racer"]
     assert real_load(job_dir).timings.get("bake") == 1.5

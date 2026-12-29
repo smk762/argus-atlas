@@ -55,12 +55,12 @@ dev = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-xdist" },
+    { name = "python-multipart" },
     { name = "ruff" },
 ]
 server = [
     { name = "argus-cortex", extra = ["server"] },
     { name = "fastapi" },
-    { name = "python-multipart" },
     { name = "uvicorn" },
 ]
 tiles = [
@@ -81,7 +81,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.23" },
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.6" },
-    { name = "python-multipart", marker = "extra == 'server'", specifier = ">=0.0.7" },
+    { name = "python-multipart", marker = "extra == 'dev'", specifier = ">=0.0.7" },
     { name = "rich", marker = "extra == 'cli'", specifier = ">=13.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.15.16" },
     { name = "structlog", specifier = ">=24.0" },

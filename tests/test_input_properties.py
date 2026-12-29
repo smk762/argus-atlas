@@ -138,7 +138,8 @@ def test_resolve_under_root_stays_under_the_root_or_raises_atlas_error(tmp_path:
         assert os.path.commonpath([real_root, _realpath(str(got))]) == real_root, candidate
         assert got.is_absolute()
 
-    if not candidate or "\x00" in candidate:
+    if not candidate or "\x00" in candidate or "\\" in candidate:
+        # Backslashes are refused by argus_cortex.fs.safe_join (Windows separator).
         assert got is None
         return
     if Path(candidate).parts[:1] and Path(candidate).parts[0].startswith("~"):

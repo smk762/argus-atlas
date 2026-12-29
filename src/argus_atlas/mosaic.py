@@ -26,10 +26,11 @@ from __future__ import annotations
 import json
 import shutil
 import tempfile
-from datetime import UTC, datetime
 from pathlib import Path
 
 import structlog
+from argus_cortex.fs import write_atomic
+from argus_cortex.timestamps import utc_now_iso
 
 from argus_atlas import gdal_ops
 from argus_atlas.attribution import attribution_text, job_sources, merge_sources, unattributed
@@ -281,14 +282,14 @@ def mosaic(style_dir: Path, out: Path, *, overview_min: int = DEFAULT_OVERVIEW_M
         shutil.rmtree(work, ignore_errors=True)
 
     labels_path.parent.mkdir(parents=True, exist_ok=True)
-    labels_path.write_text(json.dumps(labels, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_atomic(labels_path, json.dumps(labels, ensure_ascii=False) + "\n", mode=0o644)
     bbox = mercator_to_bbox(*grid.bounds)
     manifest = {
         "generator": generator().model_dump(),
         "style_dir": str(style_dir),
         "output": out.name,
         "format": "pmtiles" if as_pmtiles else "xyz",
-        "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "created_at": utc_now_iso(),
         "bounds": bbox.as_text(),
         "min_zoom": zooms[0],
         "max_zoom": zooms[-1],
@@ -309,6 +310,6 @@ def mosaic(style_dir: Path, out: Path, *, overview_min: int = DEFAULT_OVERVIEW_M
     }
     if as_pmtiles:
         manifest["sha256"] = sha256_file(out)
-    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_atomic(manifest_path, json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", mode=0o644)
     logger.info("mosaic.done", out=str(out), chunks=len(chunks), tiles=len(tiles), zooms=f"{zooms[0]}-{zooms[-1]}")
     return manifest

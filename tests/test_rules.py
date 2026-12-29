@@ -579,12 +579,28 @@ def test_first_bake_documents_cross_site_localhost_risk() -> None:
     assert "only while" in text.lower()
 
 
+def _md_section(text: str, heading: str) -> str:
+    """Return the body of a level-2 markdown section without truncating at `###` subsections."""
+    match = re.search(rf"^## {re.escape(heading)}[ \t]*$", text, flags=re.MULTILINE)
+    assert match is not None, f"missing section: ## {heading}"
+    rest = text[match.end() :]
+    return re.split(r"^## ", rest, maxsplit=1, flags=re.MULTILINE)[0]
+
+
+def test_md_section_keeps_h3_subsections() -> None:
+    sample = "## Target\nintro\n### Sub\nkept-token\n## Next\nexcluded-token\n"
+    section = _md_section(sample, "Target")
+    assert "kept-token" in section
+    assert "excluded-token" not in section
+
+
 def test_first_bake_patches_lora_template() -> None:
     text = (ROOT / "docs" / "your-first-bake.md").read_text(encoding="utf-8")
-    patch_section = text.split("## Point a template at your ControlNet", 1)[1].split("## ", 1)[0]
+    patch_section = _md_section(text, "Point a template at your ControlNet")
     assert "EXAMPLE_TEMPLATE" in patch_section
     assert "atlas-lora.json" in patch_section
-    assert "--workflow /data/recipes/atlas-lora.json" in text
+    lora_section = _md_section(text, "A cartography LoRA")
+    assert "--workflow /data/recipes/atlas-lora.json" in lora_section
 
 
 # Only scratch/temp-dir helpers and the test-only PNG writer may bypass write_atomic.
@@ -670,17 +686,13 @@ def test_opsec_denylist_guard_rejects_workflow_step_and_unscoped_push_exposure()
 
 def test_release_checks_image_health_before_pushing() -> None:
     steps = _workflow("release.yml")["jobs"]["publish-image"]["steps"]
-    load_idx = next(
-        i
-        for i, s in enumerate(steps)
-        if s.get("uses", "").startswith("docker/build-push-action@") and s.get("with", {}).get("load") is True
-    )
+    build_indices = [i for i, s in enumerate(steps) if s.get("uses", "").startswith("docker/build-push-action@")]
+    assert len(build_indices) == 1, build_indices
+    load_idx = build_indices[0]
+    assert steps[load_idx].get("with", {}).get("load") is True
+    assert steps[load_idx].get("with", {}).get("push") is False
     check_idx = next(i for i, s in enumerate(steps) if "/health" in s.get("name", ""))
-    push_idx = next(
-        i
-        for i, s in enumerate(steps)
-        if s.get("uses", "").startswith("docker/build-push-action@") and s.get("with", {}).get("push") is True
-    )
+    push_idx = next(i for i, s in enumerate(steps) if "docker push" in s.get("run", ""))
     assert load_idx < check_idx < push_idx, (load_idx, check_idx, push_idx)
 
 

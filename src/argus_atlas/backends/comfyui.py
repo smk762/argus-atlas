@@ -15,7 +15,7 @@ is open. When the grant names a ComfyUI ``base_url``, the prompt goes there.
 from __future__ import annotations
 
 import contextlib
-import secrets
+import hashlib
 import time
 import urllib.parse
 from collections.abc import Iterator
@@ -163,10 +163,10 @@ class ComfyUIBackend:
         if lease.via != "local":
             say(f"GPU lease via {lease.via}" + (f" on {lease.node}" if lease.node else ""))
 
-        run_id = secrets.token_hex(6)
         uploaded: dict[str, str] = {}
         for placeholder, (kind, path) in controls.items():
-            uploaded[placeholder] = self._upload(transport, path, f"{request.job_id}-{run_id}-{kind}.png")
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+            uploaded[placeholder] = self._upload(transport, path, f"{request.job_id}-{digest}-{kind}.png")
             say(f"uploaded {kind} control to ComfyUI")
 
         p = request.params

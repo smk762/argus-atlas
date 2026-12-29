@@ -349,15 +349,49 @@ def test_origin_preserves_explicit_port_zero() -> None:
 
 
 def test_same_job_id_bakes_upload_distinct_control_names(tmp_path: Path, controls: dict[str, Path]) -> None:
+    other_controls = {"hillshade": write_png(tmp_path / "other-hillshade.png", GRID.width + 1, GRID.height)}
+    t1, t2 = FakeTransport(), FakeTransport()
+    req1 = BakeRequest(job_id="recipe-5-10-12", grid=GRID, params=PARAMS, controls=controls)
+    req2 = BakeRequest(job_id="recipe-5-10-12", grid=GRID, params=PARAMS, controls=other_controls)
+    _backend(t1, tmp_path).generate(req1, tmp_path / "a.png", lambda _m: None)
+    _backend(t2, tmp_path).generate(req2, tmp_path / "b.png", lambda _m: None)
+    assert t1.uploads[0][0] != t2.uploads[0][0]
+
+
+def test_identical_controls_reuse_content_addressed_upload_name(tmp_path: Path, controls: dict[str, Path]) -> None:
     t1, t2 = FakeTransport(), FakeTransport()
     req = BakeRequest(job_id="recipe-5-10-12", grid=GRID, params=PARAMS, controls=controls)
     _backend(t1, tmp_path).generate(req, tmp_path / "a.png", lambda _m: None)
     _backend(t2, tmp_path).generate(req, tmp_path / "b.png", lambda _m: None)
-    assert t1.uploads[0][0] != t2.uploads[0][0]
+    assert t1.uploads[0][0] == t2.uploads[0][0]
 
 
 def test_timeout_cancels_comfyui_prompt_before_releasing_lease(tmp_path: Path, controls: dict[str, Path]) -> None:
+    import contextlib
+
+    from argus_cortex.gpu import GpuLease
+
+    events: list[str] = []
+
+    class _RecordingCoordinator:
+        name = "recording"
+
+        @contextlib.contextmanager
+        def lease(self, **_kw: object):
+            events.append("lease:acquire")
+            try:
+                yield GpuLease(via="broker")
+            finally:
+                events.append("lease:release")
+
+        def alease(self, **_kw: object):
+            raise NotImplementedError
+
     class _StuckTransport(FakeTransport):
+        def post_json(self, path: str, payload: dict) -> dict:
+            events.append(f"post:{path}")
+            return super().post_json(path, payload)
+
         def get_json(self, path: str) -> dict:
             if path.startswith("/history/"):
                 return {}
@@ -366,7 +400,12 @@ def test_timeout_cancels_comfyui_prompt_before_releasing_lease(tmp_path: Path, c
     transport = _StuckTransport()
     transport._tmp = str(tmp_path)
     backend = ComfyUIBackend(
-        example_template(), "http://comfy:8188", transport=transport, poll_interval=0.0, timeout=0.0
+        example_template(),
+        "http://comfy:8188",
+        transport=transport,
+        poll_interval=0.0,
+        timeout=0.0,
+        gpu_coordinator=_RecordingCoordinator(),  # type: ignore[arg-type]
     )
     with pytest.raises(BackendError, match="did not finish"):
         backend.generate(
@@ -376,6 +415,10 @@ def test_timeout_cancels_comfyui_prompt_before_releasing_lease(tmp_path: Path, c
         )
     assert ("/queue", {"delete": ["p-1"]}) in transport.posts
     assert ("/interrupt", {"prompt_id": "p-1"}) in transport.posts
+    assert "lease:release" in events
+    release_idx = events.index("lease:release")
+    assert events.index("post:/queue") < release_idx
+    assert events.index("post:/interrupt") < release_idx
 
 
 def test_keyboard_interrupt_cancels_comfyui_prompt(tmp_path: Path, controls: dict[str, Path]) -> None:

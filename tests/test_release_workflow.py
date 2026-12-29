@@ -49,11 +49,50 @@ def test_release_image_health_check_verifies_commit_matches_github_sha() -> None
     assert ".commit" in script and "GITHUB_SHA" in script
 
 
-def test_id_token_write_is_scoped_to_pypi_publish_jobs() -> None:
-    top_perms = WORKFLOW.get("permissions") or {}
-    assert "id-token" not in top_perms, top_perms
-    id_token_jobs = {name for name, spec in JOBS.items() if (spec.get("permissions") or {}).get("id-token") == "write"}
+def _grants_id_token_write(perms: object) -> bool:
+    if perms is None:
+        return False
+    if isinstance(perms, str):
+        if perms == "write-all":
+            return True
+        if perms == "read-all":
+            return False
+        raise AssertionError(f"unexpected scalar permissions: {perms!r}")
+    if isinstance(perms, dict):
+        return perms.get("id-token") == "write"
+    raise AssertionError(f"unexpected permissions type: {perms!r}")
+
+
+def _assert_id_token_write_scoped(workflow: dict) -> None:
+    top_perms = workflow.get("permissions")
+    assert not _grants_id_token_write(top_perms), top_perms
+    if isinstance(top_perms, dict):
+        assert "id-token" not in top_perms, top_perms
+    id_token_jobs = {name for name, spec in workflow["jobs"].items() if _grants_id_token_write(spec.get("permissions"))}
     assert id_token_jobs == {"publish-testpypi", "publish-pypi"}, id_token_jobs
+
+
+def test_id_token_write_is_scoped_to_pypi_publish_jobs() -> None:
+    _assert_id_token_write_scoped(WORKFLOW)
+
+
+@pytest.mark.parametrize(
+    "bad_workflow",
+    [
+        {"permissions": "write-all", "jobs": {"publish-testpypi": {}, "publish-pypi": {}}},
+        {
+            "permissions": {"contents": "read"},
+            "jobs": {
+                "build": {"permissions": "write-all"},
+                "publish-testpypi": {"permissions": {"id-token": "write"}},
+                "publish-pypi": {"permissions": {"id-token": "write"}},
+            },
+        },
+    ],
+)
+def test_id_token_scope_check_rejects_write_all(bad_workflow: dict) -> None:
+    with pytest.raises(AssertionError):
+        _assert_id_token_write_scoped(bad_workflow)
 
 
 @pytest.mark.parametrize(

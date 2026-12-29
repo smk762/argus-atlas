@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -42,11 +43,51 @@ def test_every_release_job_waits_for_the_tag_guard() -> None:
     _assert_every_job_waits_for_guard(JOBS)
 
 
-def test_release_image_health_check_verifies_commit_matches_github_sha() -> None:
+@pytest.mark.parametrize(
+    ("health_json", "expected_ok"),
+    [
+        ('{"version":"0.7.1","commit":"abc1234"}', True),
+        ('{"version":"0.7.1","commit":"wrong99"}', False),
+        ('{"version":"0.7.1"}', False),
+    ],
+)
+def test_release_image_health_check_verifies_commit_matches_github_sha(
+    tmp_path: Path, health_json: str, expected_ok: bool
+) -> None:
     steps = JOBS["publish-image"]["steps"]
     health_step = next(s for s in steps if "/health" in s.get("name", ""))
     script = health_step["run"]
-    assert ".commit" in script and "GITHUB_SHA" in script
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (
+        ("docker", "#!/usr/bin/env bash\nexit 0\n"),
+        ("curl", '#!/usr/bin/env bash\nprintf \'%s\\n\' "$STUB_HEALTH"\n'),
+        (
+            "jq",
+            f"#!{sys.executable}\n"
+            "import json, re, sys\n"
+            "expr = sys.argv[-1]\n"
+            "raw = sys.stdin.read().strip()\n"
+            "data = json.loads(raw) if raw else {}\n"
+            "m = re.match(r'^\\.([A-Za-z0-9_]+)\\s*//\\s*empty$', expr)\n"
+            "val = data.get(m.group(1), '') if m else ''\n"
+            "if val:\n"
+            "    print(val)\n",
+        ),
+    ):
+        stub = bin_dir / name
+        stub.write_text(body, encoding="utf-8")
+        stub.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+        "IMAGE": "ghcr.io/example/argus-atlas:0.7.1",
+        "WANT": "0.7.1",
+        "GITHUB_SHA": "abc1234",
+        "STUB_HEALTH": health_json,
+    }
+    run = subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True, timeout=30)
+    assert (run.returncode == 0) is expected_ok, run.stdout + run.stderr
 
 
 def _grants_id_token_write(perms: object) -> bool:

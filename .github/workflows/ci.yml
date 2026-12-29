@@ -78,7 +78,7 @@ jobs:
 
   opsec-denylist:
     # Only expose OPSEC_DENYLIST on trusted pushes to dev/main, never to unreviewed PR test code.
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

@@ -241,7 +241,9 @@ def test_transient_project_error_still_raises_for_retry(monkeypatch: pytest.Monk
 
 
 @pytest.mark.parametrize("reason", ["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"])
-def test_403_rate_limit_error_is_retried(monkeypatch: pytest.MonkeyPatch, reason: str) -> None:
+def test_403_rate_limit_error_raises_for_retry_without_unlinking_ops(
+    monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
     payload = json.dumps({"error": {"code": 403, "errors": [{"reason": reason}]}}).encode()
     projects = _Projects()
     projects.fail_errors["projects/bake"] = _HttpError(403, reason, content=payload)
@@ -252,4 +254,5 @@ def test_403_rate_limit_error_is_retried(monkeypatch: pytest.MonkeyPatch, reason
     monkeypatch.setenv("OPS_PROJECT", "ops")
     with pytest.raises(RuntimeError, match="billing unlink failed for: bake"):
         guard.stop_billing(_Event(25))
+    assert projects.gets == ["projects/bake"]
     assert projects.updates == []

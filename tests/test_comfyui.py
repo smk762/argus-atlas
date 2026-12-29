@@ -357,7 +357,31 @@ def test_same_job_id_bakes_upload_distinct_control_names(tmp_path: Path, control
 
 
 def test_timeout_cancels_comfyui_prompt_before_releasing_lease(tmp_path: Path, controls: dict[str, Path]) -> None:
+    import contextlib
+
+    from argus_cortex.gpu import GpuLease
+
+    events: list[str] = []
+
+    class _RecordingCoordinator:
+        name = "recording"
+
+        @contextlib.contextmanager
+        def lease(self, **_kw: object):
+            events.append("lease:acquire")
+            try:
+                yield GpuLease(via="broker")
+            finally:
+                events.append("lease:release")
+
+        def alease(self, **_kw: object):
+            raise NotImplementedError
+
     class _StuckTransport(FakeTransport):
+        def post_json(self, path: str, payload: dict) -> dict:
+            events.append(f"post:{path}")
+            return super().post_json(path, payload)
+
         def get_json(self, path: str) -> dict:
             if path.startswith("/history/"):
                 return {}
@@ -366,7 +390,12 @@ def test_timeout_cancels_comfyui_prompt_before_releasing_lease(tmp_path: Path, c
     transport = _StuckTransport()
     transport._tmp = str(tmp_path)
     backend = ComfyUIBackend(
-        example_template(), "http://comfy:8188", transport=transport, poll_interval=0.0, timeout=0.0
+        example_template(),
+        "http://comfy:8188",
+        transport=transport,
+        poll_interval=0.0,
+        timeout=0.0,
+        gpu_coordinator=_RecordingCoordinator(),  # type: ignore[arg-type]
     )
     with pytest.raises(BackendError, match="did not finish"):
         backend.generate(
@@ -376,6 +405,10 @@ def test_timeout_cancels_comfyui_prompt_before_releasing_lease(tmp_path: Path, c
         )
     assert ("/queue", {"delete": ["p-1"]}) in transport.posts
     assert ("/interrupt", {"prompt_id": "p-1"}) in transport.posts
+    assert "lease:release" in events
+    release_idx = events.index("lease:release")
+    assert events.index("post:/queue") < release_idx
+    assert events.index("post:/interrupt") < release_idx
 
 
 def test_keyboard_interrupt_cancels_comfyui_prompt(tmp_path: Path, controls: dict[str, Path]) -> None:

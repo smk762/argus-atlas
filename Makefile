@@ -12,12 +12,12 @@ lock:  ## Re-resolve uv.lock after a dependency change in pyproject.toml
 	$(UV) lock
 
 lint:  ## Ruff check + format check
-	$(UV)x ruff@0.15.16 check src/ tests/
-	$(UV)x ruff@0.15.16 format --check src/ tests/
+	$(UV)x ruff@0.15.16 check .
+	$(UV)x ruff@0.15.16 format --check .
 
 format:  ## Ruff autoformat + autofix
-	$(UV)x ruff@0.15.16 format src/ tests/
-	$(UV)x ruff@0.15.16 check --fix src/ tests/
+	$(UV)x ruff@0.15.16 format .
+	$(UV)x ruff@0.15.16 check --fix .
 
 check: lint test  ## Run before pushing: the lint and tests CI runs
 

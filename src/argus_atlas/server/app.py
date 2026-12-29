@@ -182,7 +182,7 @@ def create_app(
     gpu_coordinator=None,  # noqa: ANN001 - GpuCoordinator registered at startup; None = the ARGUS_GPU_* environment
     trusted_hosts: list[str] | None = None,
 ) -> FastAPI:
-    """Build the app. Omitted arguments fall back to the ``ATLAS_*`` environment.
+    """Build the app. Omitted arguments fall back to the ``ARGUS_ATLAS_*`` environment.
 
     ``allow_bake=None`` reads ``$ARGUS_ATLAS_ALLOW_BAKE``; unset means read-only for
     baking and ``GET /health`` reports ``read_only: true``.
@@ -228,13 +228,23 @@ def create_app(
     if cors:
         from fastapi.middleware.cors import CORSMiddleware
 
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=origins,
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
+        if "*" in origins:
+            # Wildcard CORS must never enable credentials: Starlette otherwise echoes any Origin with credentials.
+            app.add_middleware(
+                CORSMiddleware,
+                allow_origins=["*"],
+                allow_credentials=False,
+                allow_methods=["*"],
+                allow_headers=["*"],
+            )
+        elif named:
+            app.add_middleware(
+                CORSMiddleware,
+                allow_origins=named,
+                allow_credentials=True,
+                allow_methods=["*"],
+                allow_headers=["*"],
+            )
 
     # Job ids some route is writing (controls, bake, tiles) or deleting. A purge refuses a busy job and
     # claims the one it deletes, so a bake cannot start in a directory that is being removed.

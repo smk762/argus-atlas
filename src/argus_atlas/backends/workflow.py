@@ -69,10 +69,6 @@ VALUE_PLACEHOLDERS: frozenset[str] = frozenset(
 )
 
 
-def control_placeholder(kind: str) -> str:
-    return f"${kind}"
-
-
 def control_placeholders_used(template: dict) -> dict[str, str]:
     """``kind -> placeholder`` for every placeholder in *template* that names a control."""
     return {p[1:]: p for p in placeholders_used(template) if p not in VALUE_PLACEHOLDERS}

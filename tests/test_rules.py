@@ -580,6 +580,33 @@ def test_first_bake_patches_lora_template() -> None:
     assert "--workflow /data/recipes/atlas-lora.json" in text
 
 
+# Only scratch/temp-dir helpers and the test-only PNG writer may bypass write_atomic.
+_IN_PLACE_WRITE_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "src/argus_atlas/chunks.py",  # temp-dir footprints GeoJSON for gdal_rasterize
+        "src/argus_atlas/mosaic.py",  # temp-dir unpacked XYZ tile before packing/replace
+        "src/argus_atlas/png.py",  # test-only PNG writer helper
+    }
+)
+
+
+def test_product_files_use_write_atomic_not_in_place_writes() -> None:
+    offenders: list[str] = []
+    for path in sorted((ROOT / "src" / "argus_atlas").rglob("*.py")):
+        rel = path.relative_to(ROOT).as_posix()
+        if rel in _IN_PLACE_WRITE_ALLOWLIST:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in ("write_text", "write_bytes")
+            ):
+                offenders.append(f"{rel}:{node.lineno}: .{node.func.attr}()")
+    assert offenders == [], "use argus_cortex.fs.write_atomic for product files: " + ", ".join(offenders)
+
+
 def test_opsec_denylist_is_never_exposed_to_pr_test_job() -> None:
     jobs = _workflow("ci.yml")["jobs"]
     assert "OPSEC_DENYLIST" not in (jobs["test"].get("env") or {})

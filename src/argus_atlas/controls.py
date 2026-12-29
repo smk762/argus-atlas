@@ -19,11 +19,11 @@ from __future__ import annotations
 import math
 import re
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 
 import structlog
 from argus_cortex.fs import safe_join, safe_name
+from argus_cortex.timestamps import utc_now_iso
 
 from argus_atlas import gdal_ops
 from argus_atlas.attribution import input_sources
@@ -335,7 +335,7 @@ def build_controls(
     sidecar = JobSidecar(
         generator=generator(),
         job_id=job_id,
-        created_at=datetime.now(UTC).isoformat(timespec="seconds"),
+        created_at=utc_now_iso(),
         dem=dem_ref,
         sources=input_sources(dem_ref, layer_sources),
         land_source=layer_sources.get("land"),

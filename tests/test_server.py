@@ -320,10 +320,22 @@ def test_403_keeps_cors_headers(roots: dict[str, Path]) -> None:
     refused = app.post("/bake/stream", json={}, headers={"Origin": "http://studio.local"})
     assert refused.status_code == 403
     assert refused.headers["access-control-allow-origin"] == "http://studio.local"
+    assert refused.headers.get("access-control-allow-credentials") == "true"
     preflight = app.options(
         "/bake/stream", headers={"Origin": "http://studio.local", "Access-Control-Request-Method": "POST"}
     )
     assert preflight.status_code == 200
+
+
+@pytest.mark.parametrize("configured", [["*"], ["http://studio.local", "*"]])
+def test_wildcard_cors_does_not_enable_credentials_or_reflect_origin(
+    roots: dict[str, Path], configured: list[str]
+) -> None:
+    app = TestClient(create_app(jobs_dir=roots["jobs"], dem_dir=roots["dem"], cors=True, cors_origins=configured))
+    resp = app.get("/jobs", headers={"Origin": "https://evil.example"})
+    assert resp.status_code == 200
+    assert resp.headers.get("access-control-allow-origin") == "*"
+    assert "access-control-allow-credentials" not in resp.headers
 
 
 def test_controls_path_escape_is_400(client: TestClient, roots: dict[str, Path]) -> None:

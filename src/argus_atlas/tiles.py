@@ -24,10 +24,10 @@ import os
 import shutil
 import tempfile
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 
 import structlog
+from argus_cortex.timestamps import utc_now_iso
 
 from argus_atlas import gdal_ops
 from argus_atlas.attribution import attribution_text, job_sources, unattributed
@@ -196,7 +196,7 @@ def build_tiles(
         n_tiles=n,
         tiler=Path(tiler).name,
         packer=PACKER_PYTHON,
-        completed_at=datetime.now(UTC).isoformat(timespec="seconds"),
+        completed_at=utc_now_iso(),
     )
 
 

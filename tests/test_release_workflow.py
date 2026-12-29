@@ -49,6 +49,21 @@ def test_release_image_health_check_verifies_commit_matches_github_sha() -> None
     assert ".commit" in script and "GITHUB_SHA" in script
 
 
+def test_publish_image_pushes_verified_build_without_rebuilding() -> None:
+    steps = JOBS["publish-image"]["steps"]
+    build_indices = [i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("docker/build-push-action@")]
+    assert len(build_indices) == 1, f"expected one build-push-action step, got {build_indices}"
+    build_idx = build_indices[0]
+    build_with = steps[build_idx].get("with") or {}
+    assert build_with.get("load") is True
+    assert build_with.get("push") is False
+    assert "steps.meta.outputs.tags" in str(build_with.get("tags", ""))
+    health_idx = next(i for i, s in enumerate(steps) if "/health" in s.get("name", ""))
+    push_idx = next(i for i, s in enumerate(steps) if "push" in s.get("name", "").lower())
+    assert build_idx < health_idx < push_idx
+    assert "docker push" in steps[push_idx].get("run", "")
+
+
 def test_id_token_write_is_scoped_to_pypi_publish_jobs() -> None:
     top_perms = WORKFLOW.get("permissions") or {}
     assert "id-token" not in top_perms, top_perms

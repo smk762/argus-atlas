@@ -162,7 +162,7 @@ jobs:
           # inside the build (#50).
           build-args: |
             VERSION=${{ steps.meta.outputs.version }}
-          tags: ghcr.io/${{ github.repository_owner }}/argus-atlas:${{ steps.meta.outputs.version }}
+          tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -189,16 +189,13 @@ jobs:
           echo "image reports commit ${commit:-nothing}, expected $GITHUB_SHA"
           test -n "$commit" && test "$commit" = "$GITHUB_SHA"
       - name: Push verified image
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
-        with:
-          context: .
-          file: ./Dockerfile
-          push: true
-          build-args: |
-            VERSION=${{ steps.meta.outputs.version }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            docker push "$tag"
+          done <<< "$TAGS"
 
   github-release:
     # The GitHub Release is the last step, so it only appears once the version is

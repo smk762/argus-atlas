@@ -663,17 +663,13 @@ def test_opsec_denylist_guard_rejects_workflow_step_and_unscoped_push_exposure()
 
 def test_release_checks_image_health_before_pushing() -> None:
     steps = _workflow("release.yml")["jobs"]["publish-image"]["steps"]
-    load_idx = next(
-        i
-        for i, s in enumerate(steps)
-        if s.get("uses", "").startswith("docker/build-push-action@") and s.get("with", {}).get("load") is True
-    )
+    build_indices = [i for i, s in enumerate(steps) if s.get("uses", "").startswith("docker/build-push-action@")]
+    assert len(build_indices) == 1, build_indices
+    load_idx = build_indices[0]
+    assert steps[load_idx].get("with", {}).get("load") is True
+    assert steps[load_idx].get("with", {}).get("push") is False
     check_idx = next(i for i, s in enumerate(steps) if "/health" in s.get("name", ""))
-    push_idx = next(
-        i
-        for i, s in enumerate(steps)
-        if s.get("uses", "").startswith("docker/build-push-action@") and s.get("with", {}).get("push") is True
-    )
+    push_idx = next(i for i, s in enumerate(steps) if "docker push" in s.get("run", ""))
     assert load_idx < check_idx < push_idx, (load_idx, check_idx, push_idx)
 
 

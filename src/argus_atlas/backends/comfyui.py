@@ -21,6 +21,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import structlog
+from argus_cortex.fs import write_atomic
 from argus_cortex.gpu import GpuCoordinator
 
 from argus_atlas import gpu
@@ -196,7 +197,7 @@ class ComfyUIBackend:
         entry = self._await_history(transport, str(prompt_id))
         data = self._first_image(transport, entry, str(prompt_id))
         out_png.parent.mkdir(parents=True, exist_ok=True)
-        out_png.write_bytes(data)
+        write_atomic(out_png, data, mode=0o644)
         size = png_size(data)
         if size != (request.grid.width, request.grid.height):
             # Keep the PNG for inspection; the caller's gate will refuse it too.

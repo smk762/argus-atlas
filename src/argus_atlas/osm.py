@@ -30,11 +30,11 @@ import urllib.parse
 import urllib.request
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 
 import structlog
-from argus_cortex.fs import safe_join, safe_name
+from argus_cortex.fs import safe_join, safe_name, write_atomic
+from argus_cortex.timestamps import utc_now_iso
 
 from argus_atlas import gdal_ops
 from argus_atlas.hashing import sha256_file
@@ -308,7 +308,7 @@ def fetch_osm(
         # swap so a failure or kill mid-fetch never leaves the old manifest over another box's files.
         staged = Path(stage)
         extract = staged / EXTRACT_NAME
-        extract.write_bytes(body)
+        write_atomic(extract, body, mode=0o644)
         written, commands = extract_layers(extract, staged, layers, zoom)
         # Keep the recorded argv pointing at out_dir, as before staging.
         stage_prefix = str(staged)
@@ -324,7 +324,7 @@ def fetch_osm(
             "source": "openstreetmap",
             "license": "ODbL 1.0 — © OpenStreetMap contributors",
             "overpass_url": url,
-            "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "fetched_at": utc_now_iso(),
             "osm_base": osm_timestamp(extract),
             "bbox": bbox.as_text(),
             "zoom": zoom,
@@ -337,8 +337,6 @@ def fetch_osm(
             "skipped": [name for name in layers if name not in written],
             "commands": [c.model_dump() for c in commands],
         }
-        manifest_tmp = staged / MANIFEST_NAME
-        manifest_tmp.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         manifest_dst = out_dir / MANIFEST_NAME
         manifest_dst.unlink(missing_ok=True)
         # Several files staged, then moved in together.
@@ -348,6 +346,6 @@ def fetch_osm(
         for name in layers:
             if name not in written:
                 safe_join(out_dir, f"{safe_name(name, label='OSM layer')}.geojson").unlink(missing_ok=True)
-        manifest_tmp.replace(manifest_dst)  # nosemgrep: inline-atomic-write moved in last, after the files it lists
+        write_atomic(manifest_dst, json.dumps(manifest, indent=2) + "\n", mode=0o644)
     logger.info("osm.done", layers=sorted(written), skipped=manifest["skipped"], bytes=manifest["extract"]["bytes"])
     return manifest

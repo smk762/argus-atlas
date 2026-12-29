@@ -15,7 +15,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
-from argus_cortex.fs import PathRefused, safe_basename, safe_join, safe_name
+from argus_cortex.fs import PathRefused, is_safe_name, safe_basename, safe_join, write_atomic
 
 from argus_atlas.models import COMPOSITE_KIND, SIDECAR_NAME, AtlasError, JobDigest, JobSidecar
 
@@ -31,12 +31,8 @@ SIDECAR_LOCK = ".job.lock"
 
 def is_safe_id(value: str) -> bool:
     """One path segment: starts alphanumeric, then letters, digits, ``.``, ``_`` or ``-`` (argus-cortex's
-    :func:`~argus_cortex.fs.safe_name`, which matches the whole string, so a trailing newline is refused)."""
-    try:
-        safe_name(value)
-    except PathRefused:
-        return False
-    return True
+    :func:`~argus_cortex.fs.is_safe_name`, which matches the whole string, so a trailing newline is refused)."""
+    return is_safe_name(value)
 
 
 def require_safe_id(value: str, label: str = "job id") -> str:
@@ -68,10 +64,7 @@ def save_sidecar(job_dir: Path, sidecar: JobSidecar, *, locked: bool = False) ->
             return save_sidecar(job_dir, sidecar, locked=True)
     job_dir.mkdir(parents=True, exist_ok=True)
     path = job_dir / SIDECAR_NAME
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(sidecar.model_dump_json(indent=2), encoding="utf-8")
-    tmp.replace(path)
-    return path
+    return write_atomic(path, sidecar.model_dump_json(indent=2), mode=0o644)
 
 
 def load_sidecar(job_dir: Path) -> JobSidecar:

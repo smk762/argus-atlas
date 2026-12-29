@@ -180,6 +180,9 @@ jobs:
           echo "image reports ${got:-nothing}, tag is $WANT"
           docker exec -e GOT="$got" -e WANT="$WANT" atlas python -c \
             "import os; from pip._vendor.packaging.version import Version as V; exit(V(os.environ['GOT']) != V(os.environ['WANT']))"
+          commit=$(jq -r '.commit // empty' <<<"${health:-}")
+          echo "image reports commit ${commit:-nothing}, expected $GITHUB_SHA"
+          test -n "$commit" && test "$commit" = "$GITHUB_SHA"
       - name: Push verified image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:

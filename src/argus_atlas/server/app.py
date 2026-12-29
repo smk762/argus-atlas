@@ -182,7 +182,7 @@ def create_app(
     gpu_coordinator=None,  # noqa: ANN001 - GpuCoordinator registered at startup; None = the ARGUS_GPU_* environment
     trusted_hosts: list[str] | None = None,
 ) -> FastAPI:
-    """Build the app. Omitted arguments fall back to the ``ATLAS_*`` environment.
+    """Build the app. Omitted arguments fall back to the ``ARGUS_ATLAS_*`` environment.
 
     ``allow_bake=None`` reads ``$ARGUS_ATLAS_ALLOW_BAKE``; unset means read-only for
     baking and ``GET /health`` reports ``read_only: true``.
@@ -228,13 +228,23 @@ def create_app(
     if cors:
         from fastapi.middleware.cors import CORSMiddleware
 
-        app.add_middleware(
-            CORSMiddleware,
-            allow_origins=origins,
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
-        )
+        if "*" in origins:
+            # Wildcard CORS must never enable credentials: Starlette otherwise echoes any Origin with credentials.
+            app.add_middleware(
+                CORSMiddleware,
+                allow_origins=["*"],
+                allow_credentials=False,
+                allow_methods=["*"],
+                allow_headers=["*"],
+            )
+        elif named:
+            app.add_middleware(
+                CORSMiddleware,
+                allow_origins=named,
+                allow_credentials=True,
+                allow_methods=["*"],
+                allow_headers=["*"],
+            )
 
     # Job ids some route is writing (controls, bake, tiles) or deleting. A purge refuses a busy job and
     # claims the one it deletes, so a bake cannot start in a directory that is being removed.
@@ -369,6 +379,11 @@ def create_app(
                 elif path.name == "osm.json":
                     try:
                         manifest = json.loads(path.read_text(encoding="utf-8"))
+                        if not isinstance(manifest, dict):
+                            continue
+                        layers_raw = manifest.get("layers", {})
+                        if not isinstance(layers_raw, dict):
+                            continue
                         extracts.append(
                             {
                                 "name": rel.parent.as_posix(),
@@ -376,12 +391,11 @@ def create_app(
                                 "zoom": manifest.get("zoom"),
                                 "osm_base": manifest.get("osm_base"),
                                 "layers": {
-                                    layer: (rel.parent / ref["path"]).as_posix()
-                                    for layer, ref in manifest.get("layers", {}).items()
+                                    layer: (rel.parent / ref["path"]).as_posix() for layer, ref in layers_raw.items()
                                 },
                             }
                         )
-                    except (OSError, ValueError, KeyError, TypeError):
+                    except (OSError, ValueError, KeyError, TypeError, AttributeError):
                         continue
         return {"root": str(dem_root), "dems": dems, "vectors": vectors, "osm": extracts}
 

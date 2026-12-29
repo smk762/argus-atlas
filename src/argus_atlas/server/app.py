@@ -182,7 +182,7 @@ def create_app(
     gpu_coordinator=None,  # noqa: ANN001 - GpuCoordinator registered at startup; None = the ARGUS_GPU_* environment
     trusted_hosts: list[str] | None = None,
 ) -> FastAPI:
-    """Build the app. Omitted arguments fall back to the ``ATLAS_*`` environment.
+    """Build the app. Omitted arguments fall back to the ``ARGUS_ATLAS_*`` environment.
 
     ``allow_bake=None`` reads ``$ARGUS_ATLAS_ALLOW_BAKE``; unset means read-only for
     baking and ``GET /health`` reports ``read_only: true``.

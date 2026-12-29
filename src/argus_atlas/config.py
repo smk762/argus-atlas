@@ -1,4 +1,4 @@
-"""Environment configuration — the ``ATLAS_*`` knobs and the path roots.
+"""Environment configuration — the ``ARGUS_ATLAS_*`` knobs and the path roots.
 
 Every caller-supplied path that reaches the HTTP API is resolved under one of
 these roots (:func:`resolve_under_root`), the same idea as argus-proof's export
@@ -8,10 +8,10 @@ lie inside it, and anything that escapes is refused.
 
 from __future__ import annotations
 
-import errno
 import os
 from pathlib import Path
 
+from argus_cortex.fs import PathRefused, safe_join
 from argus_cortex.peers import PeerRefused, peer_env, peer_url
 from argus_cortex.settings import Setting
 
@@ -33,21 +33,9 @@ from argus_atlas.declared import (
 )
 from argus_atlas.models import AtlasError
 
-ENV_JOBS_DIR = JOBS_DIR.name
-ENV_DEM_DIR = DEM_DIR.name
 ENV_ALLOW_BAKE = ALLOW_BAKE.name
-ENV_BACKEND = BACKEND.name
 ENV_COMFYUI_URL = COMFYUI_BASE_URL.name
 PEER_COMFYUI = "comfyui"  # the suite-wide name: ARGUS_COMFYUI_URL, also read from the suite settings file
-ENV_MODELS_DIR = MODELS_DIR.name
-ENV_WORKFLOW = WORKFLOW.name
-ENV_CORS_ORIGINS = CORS_ORIGINS.name
-ENV_TRUSTED_HOSTS = TRUSTED_HOSTS.name
-ENV_ALLOW_OSM = ALLOW_OSM.name
-ENV_ALLOW_DELETE = ALLOW_DELETE.name
-ENV_OVERPASS_URL = OVERPASS_URL.name
-ENV_RECIPES_DIR = RECIPES_DIR.name
-ENV_DEM_SOURCE = DEM_SOURCE.name
 
 DEFAULT_JOBS_DIR = "/data/out/atlas"
 DEFAULT_DEM_DIR = "/data/dem"
@@ -61,9 +49,6 @@ DEFAULT_PORT = 8105
 # Same spellings argus_cortex.server.env_flag accepts. Duplicated (four strings)
 # rather than imported because cortex's server module needs starlette, which a
 # CLI-only install does not have.
-# Passes resolve_under_root gives a path to stop changing (the kernel follows 40 links at most).
-_MAX_RESOLVE_PASSES = 40
-
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 
 
@@ -176,24 +161,6 @@ def dem_source(override: str | None = None) -> str:
     return override or DEM_SOURCE.get() or DEFAULT_DEM_SOURCE
 
 
-def _resolved(path: Path) -> Path:
-    """*path* with every symlink followed, or ``OSError`` (``ELOOP``) where a loop leaves one that can't be.
-
-    ``Path.resolve`` gives up at a symlink loop and returns the rest of the path as written, links and all.
-    Resolving what came back, until it stops changing, follows those too, so the caller checks where the path
-    really leads. A path that ends in the loop itself settles with the link still in it: before Python 3.13
-    ``resolve`` raises there, from 3.13 it doesn't, so that is checked here.
-    """
-    for _ in range(_MAX_RESOLVE_PASSES):
-        again = path.resolve()
-        if again == path:
-            if any(os.path.islink(p) for p in (path, *path.parents)):
-                raise OSError(errno.ELOOP, "symlink loop", str(path))
-            return path
-        path = again
-    raise OSError(errno.ELOOP, "path does not settle", str(path))
-
-
 def resolve_under_root(root: Path, candidate: str, label: str = "path") -> Path:
     """Resolve *candidate* under *root*, refusing anything that escapes it.
 
@@ -203,14 +170,12 @@ def resolve_under_root(root: Path, candidate: str, label: str = "path") -> Path:
     """
     if not candidate or "\x00" in candidate:
         raise AtlasError(f"invalid {label}")
-    root_resolved = root.expanduser().resolve()
     try:
-        given = Path(candidate).expanduser()
-        full = _resolved(given if given.is_absolute() else root_resolved / given)
-    except (OSError, RuntimeError) as exc:
-        # ``~user`` for a user that does not exist, or a symlink loop (a RuntimeError before Python 3.13):
-        # a refusal like any other, not a crash.
+        expanded = Path(candidate).expanduser()
+    except RuntimeError as exc:
         raise AtlasError(f"invalid {label} {candidate!r}: it cannot be resolved") from exc
-    if full != root_resolved and root_resolved not in full.parents:
-        raise AtlasError(f"{label} {candidate!r} escapes the configured root {root}")
-    return full
+    target: str | Path = expanded if expanded.is_absolute() and not Path(candidate).is_absolute() else candidate
+    try:
+        return safe_join(root.expanduser(), target, allow_absolute=True, allow_root=True, label=label)
+    except PathRefused as exc:
+        raise AtlasError(f"{label} {candidate!r} escapes the configured root {root}: {exc}") from exc

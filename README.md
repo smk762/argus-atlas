@@ -334,7 +334,7 @@ Progress events on the bake stream, in order: `controls`, `generate`, `georefere
 | `ARGUS_ATLAS_CORS_ORIGINS` | `http://localhost:3000` | Browser origins that may read; named origins may also write |
 | `ARGUS_ATLAS_TRUSTED_HOSTS` | unset | DNS names a same-host write may use |
 
-**The `ATLAS_ALLOW_*` flags switch features on; they do not authenticate callers.** The API has no token check, so with `ARGUS_ATLAS_ALLOW_BAKE`, `ARGUS_ATLAS_ALLOW_OSM` or `ARGUS_ATLAS_ALLOW_DELETE` set, anyone who can reach the port can spend GPU time, query Overpass or delete jobs. A bare `argus-atlas serve` binds `127.0.0.1`; pass `--host` only when something in front of it controls access. Compose publishes the port on `127.0.0.1` (`ATLAS_BIND`) and runs the process on `0.0.0.0` inside the container.
+**The `ARGUS_ATLAS_ALLOW_*` flags switch features on; they do not authenticate callers.** The API has no token check, so with `ARGUS_ATLAS_ALLOW_BAKE`, `ARGUS_ATLAS_ALLOW_OSM` or `ARGUS_ATLAS_ALLOW_DELETE` set, anyone who can reach the port can spend GPU time, query Overpass or delete jobs. A bare `argus-atlas serve` binds `127.0.0.1`; pass `--host` only when something in front of it controls access. Compose publishes the port on `127.0.0.1` (`ATLAS_BIND`) and runs the process on `0.0.0.0` inside the container.
 
 ## Install
 

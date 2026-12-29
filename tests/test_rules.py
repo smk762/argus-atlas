@@ -572,6 +572,13 @@ def test_first_bake_does_not_pass_civitai_token_inline() -> None:
     assert "read -rs" in text and "export CIVITAI_TOKEN" in text
 
 
+def test_first_bake_documents_cross_site_localhost_risk() -> None:
+    text = (ROOT / "docs" / "your-first-bake.md").read_text(encoding="utf-8")
+    assert "cross-site" in text.lower()
+    assert "Origin" in text and "POST /bake/stream" in text and "POST /osm" in text
+    assert "only while" in text.lower()
+
+
 def _md_section(text: str, heading: str) -> str:
     """Return the body of a level-2 markdown section without truncating at `###` subsections."""
     match = re.search(rf"^## {re.escape(heading)}[ \t]*$", text, flags=re.MULTILINE)

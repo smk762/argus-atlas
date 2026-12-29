@@ -61,7 +61,7 @@ def test_release_image_health_check_verifies_commit_matches_github_sha(
     bin_dir.mkdir()
     for name, body in (
         ("docker", "#!/usr/bin/env bash\nexit 0\n"),
-        ("curl", '#!/usr/bin/env bash\nprintf \'%s\\n\' "$STUB_HEALTH"\n'),
+        ("curl", "#!/usr/bin/env bash\nprintf '%s\\n' \"$STUB_HEALTH\"\n"),
         (
             "jq",
             f"#!{sys.executable}\n"

@@ -572,12 +572,28 @@ def test_first_bake_does_not_pass_civitai_token_inline() -> None:
     assert "read -rs" in text and "export CIVITAI_TOKEN" in text
 
 
+def _md_section(text: str, heading: str) -> str:
+    """Return the body of a level-2 markdown section without truncating at `###` subsections."""
+    match = re.search(rf"^## {re.escape(heading)}[ \t]*$", text, flags=re.MULTILINE)
+    assert match is not None, f"missing section: ## {heading}"
+    rest = text[match.end() :]
+    return re.split(r"^## ", rest, maxsplit=1, flags=re.MULTILINE)[0]
+
+
+def test_md_section_keeps_h3_subsections() -> None:
+    sample = "## Target\nintro\n### Sub\nkept-token\n## Next\nexcluded-token\n"
+    section = _md_section(sample, "Target")
+    assert "kept-token" in section
+    assert "excluded-token" not in section
+
+
 def test_first_bake_patches_lora_template() -> None:
     text = (ROOT / "docs" / "your-first-bake.md").read_text(encoding="utf-8")
-    patch_section = text.split("## Point a template at your ControlNet", 1)[1].split("## ", 1)[0]
+    patch_section = _md_section(text, "Point a template at your ControlNet")
     assert "EXAMPLE_TEMPLATE" in patch_section
     assert "atlas-lora.json" in patch_section
-    assert "--workflow /data/recipes/atlas-lora.json" in text
+    lora_section = _md_section(text, "A cartography LoRA")
+    assert "--workflow /data/recipes/atlas-lora.json" in lora_section
 
 
 # Only scratch/temp-dir helpers and the test-only PNG writer may bypass write_atomic.

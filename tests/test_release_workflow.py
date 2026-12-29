@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -42,11 +43,74 @@ def test_every_release_job_waits_for_the_tag_guard() -> None:
     _assert_every_job_waits_for_guard(JOBS)
 
 
-def test_release_image_health_check_verifies_commit_matches_github_sha() -> None:
+@pytest.mark.parametrize(
+    ("health_json", "expected_ok"),
+    [
+        ('{"version":"0.7.1","commit":"abc1234"}', True),
+        ('{"version":"0.7.1","commit":"wrong99"}', False),
+        ('{"version":"0.7.1"}', False),
+    ],
+)
+def test_release_image_health_check_verifies_commit_matches_github_sha(
+    tmp_path: Path, health_json: str, expected_ok: bool
+) -> None:
     steps = JOBS["publish-image"]["steps"]
     health_step = next(s for s in steps if "/health" in s.get("name", ""))
     script = health_step["run"]
-    assert ".commit" in script and "GITHUB_SHA" in script
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (
+        ("docker", "#!/usr/bin/env bash\nexit 0\n"),
+        ("curl", "#!/usr/bin/env bash\nprintf '%s\\n' \"$STUB_HEALTH\"\n"),
+        (
+            "jq",
+            f"#!{sys.executable}\n"
+            "import json, re, sys\n"
+            "expr = sys.argv[-1]\n"
+            "raw = sys.stdin.read().strip()\n"
+            "data = json.loads(raw) if raw else {}\n"
+            "m = re.match(r'^\\.([A-Za-z0-9_]+)\\s*//\\s*empty$', expr)\n"
+            "val = data.get(m.group(1), '') if m else ''\n"
+            "if val:\n"
+            "    print(val)\n",
+        ),
+    ):
+        stub = bin_dir / name
+        stub.write_text(body, encoding="utf-8")
+        stub.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+        "IMAGE": "ghcr.io/example/argus-atlas:0.7.1",
+        "WANT": "0.7.1",
+        "GITHUB_SHA": "abc1234",
+        "STUB_HEALTH": health_json,
+    }
+    run = subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True, timeout=30)
+    assert (run.returncode == 0) is expected_ok, run.stdout + run.stderr
+
+
+def _grants_id_token_write(perms: object) -> bool:
+    if perms is None:
+        return False
+    if isinstance(perms, str):
+        if perms == "write-all":
+            return True
+        if perms == "read-all":
+            return False
+        raise AssertionError(f"unexpected scalar permissions: {perms!r}")
+    if isinstance(perms, dict):
+        return perms.get("id-token") == "write"
+    raise AssertionError(f"unexpected permissions type: {perms!r}")
+
+
+def _assert_id_token_write_scoped(workflow: dict) -> None:
+    top_perms = workflow.get("permissions")
+    assert not _grants_id_token_write(top_perms), top_perms
+    if isinstance(top_perms, dict):
+        assert "id-token" not in top_perms, top_perms
+    id_token_jobs = {name for name, spec in workflow["jobs"].items() if _grants_id_token_write(spec.get("permissions"))}
+    assert id_token_jobs == {"publish-testpypi", "publish-pypi"}, id_token_jobs
 
 
 def test_publish_image_pushes_verified_build_without_rebuilding() -> None:
@@ -65,10 +129,26 @@ def test_publish_image_pushes_verified_build_without_rebuilding() -> None:
 
 
 def test_id_token_write_is_scoped_to_pypi_publish_jobs() -> None:
-    top_perms = WORKFLOW.get("permissions") or {}
-    assert "id-token" not in top_perms, top_perms
-    id_token_jobs = {name for name, spec in JOBS.items() if (spec.get("permissions") or {}).get("id-token") == "write"}
-    assert id_token_jobs == {"publish-testpypi", "publish-pypi"}, id_token_jobs
+    _assert_id_token_write_scoped(WORKFLOW)
+
+
+@pytest.mark.parametrize(
+    "bad_workflow",
+    [
+        {"permissions": "write-all", "jobs": {"publish-testpypi": {}, "publish-pypi": {}}},
+        {
+            "permissions": {"contents": "read"},
+            "jobs": {
+                "build": {"permissions": "write-all"},
+                "publish-testpypi": {"permissions": {"id-token": "write"}},
+                "publish-pypi": {"permissions": {"id-token": "write"}},
+            },
+        },
+    ],
+)
+def test_id_token_scope_check_rejects_write_all(bad_workflow: dict) -> None:
+    with pytest.raises(AssertionError):
+        _assert_id_token_write_scoped(bad_workflow)
 
 
 @pytest.mark.parametrize(

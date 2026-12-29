@@ -27,11 +27,11 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from datetime import UTC, datetime
 from pathlib import Path
 
 import structlog
 from argus_cortex.fs import write_atomic
+from argus_cortex.timestamps import utc_now_iso
 
 from argus_atlas import gdal_ops
 from argus_atlas.backends.http import _ANY_HOST_OPENER as _OPENER
@@ -229,7 +229,7 @@ def fetch_dem(
             "source": source,
             "product": "Copernicus GLO-30 DSM",
             "attribution": ATTRIBUTION,
-            "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "fetched_at": utc_now_iso(),
             "bbox": bbox.as_text(),
             "snap": "outward" if cover else "inward",
             "bounds": [round(v, 9) for v in bounds],
@@ -245,6 +245,6 @@ def fetch_dem(
         # dem.json describing bbox B's dem.tif.
         manifest_dst.unlink(missing_ok=True)
         staged.replace(out)
-        write_atomic(manifest_dst, json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+        write_atomic(manifest_dst, json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", mode=0o644)
     logger.info("dem.done", tiles=present, missing=missing, bytes=manifest["output"]["bytes"])
     return manifest

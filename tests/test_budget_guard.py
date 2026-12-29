@@ -27,9 +27,18 @@ class _Call:
 
 
 class _HttpError(Exception):
-    def __init__(self, status: int, message: str = "") -> None:
+    def __init__(
+        self,
+        status: int,
+        message: str = "",
+        *,
+        content: bytes = b"",
+        error_details: list[dict] | str = "",
+    ) -> None:
         super().__init__(message or f"HTTP {status}")
         self.resp = type("_Resp", (), {"status": status})()
+        self.content = content
+        self.error_details = error_details
 
 
 class _Projects:
@@ -221,6 +230,21 @@ def test_permanent_project_error_does_not_trigger_retry_loop(
 def test_transient_project_error_still_raises_for_retry(monkeypatch: pytest.MonkeyPatch, status: int) -> None:
     projects = _Projects()
     projects.fail_errors["projects/bake"] = _HttpError(status, "transient")
+    guard = _load(lambda *_a, **_k: _Billing(projects))
+    monkeypatch.setenv("KILL_AT", "10")
+    monkeypatch.setenv("DRY_RUN", "false")
+    monkeypatch.setenv("GUARDED_PROJECTS", "bake,ops")
+    monkeypatch.setenv("OPS_PROJECT", "ops")
+    with pytest.raises(RuntimeError, match="billing unlink failed for: bake"):
+        guard.stop_billing(_Event(25))
+    assert projects.updates == []
+
+
+@pytest.mark.parametrize("reason", ["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"])
+def test_403_rate_limit_error_is_retried(monkeypatch: pytest.MonkeyPatch, reason: str) -> None:
+    payload = json.dumps({"error": {"code": 403, "errors": [{"reason": reason}]}}).encode()
+    projects = _Projects()
+    projects.fail_errors["projects/bake"] = _HttpError(403, reason, content=payload)
     guard = _load(lambda *_a, **_k: _Billing(projects))
     monkeypatch.setenv("KILL_AT", "10")
     monkeypatch.setenv("DRY_RUN", "false")

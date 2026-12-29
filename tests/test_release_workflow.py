@@ -42,6 +42,13 @@ def test_every_release_job_waits_for_the_tag_guard() -> None:
     _assert_every_job_waits_for_guard(JOBS)
 
 
+def test_release_image_health_check_verifies_commit_matches_github_sha() -> None:
+    steps = JOBS["publish-image"]["steps"]
+    health_step = next(s for s in steps if "/health" in s.get("name", ""))
+    script = health_step["run"]
+    assert ".commit" in script and "GITHUB_SHA" in script
+
+
 def test_id_token_write_is_scoped_to_pypi_publish_jobs() -> None:
     top_perms = WORKFLOW.get("permissions") or {}
     assert "id-token" not in top_perms, top_perms

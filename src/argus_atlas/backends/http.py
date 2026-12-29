@@ -84,9 +84,10 @@ def _http_only_opener(redirects: urllib.request.HTTPRedirectHandler) -> urllib.r
     urllib's default opener follows a 30x to ``ftp://`` and opens ``file:``/``data:`` URLs; a ComfyUI host
     (or anything answering at its address) could otherwise point a request there.
     """
+    proxies = {k: v for k, v in urllib.request.getproxies().items() if k in ("http", "https")}
     opener = urllib.request.OpenerDirector()
     for handler in (
-        urllib.request.ProxyHandler(),
+        urllib.request.ProxyHandler(proxies),
         urllib.request.UnknownHandler(),
         urllib.request.HTTPHandler(),
         urllib.request.HTTPSHandler(),

@@ -35,6 +35,13 @@ def test_every_release_job_waits_for_the_tag_guard() -> None:
     _assert_every_job_waits_for_guard(JOBS)
 
 
+def test_release_image_health_check_verifies_commit_matches_github_sha() -> None:
+    steps = JOBS["publish-image"]["steps"]
+    health_step = next(s for s in steps if "/health" in s.get("name", ""))
+    script = health_step["run"]
+    assert ".commit" in script and "GITHUB_SHA" in script
+
+
 @pytest.mark.parametrize("bad_if", ["failure()", "failure() || cancelled()"])
 def test_guard_check_rejects_failure_conditions(bad_if: str) -> None:
     jobs = {GUARD: {}, "publish": {"needs": GUARD, "if": bad_if}}

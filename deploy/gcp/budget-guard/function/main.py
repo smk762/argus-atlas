@@ -95,8 +95,9 @@ def stop_billing(cloud_event):
         projects = [p for p in projects if p != ops] + ([ops] if ops in projects else [])
     billing = discovery.build("cloudbilling", "v1", cache_discovery=False)
     failed: list[str] = []
+    permanent: list[str] = []
     for project in projects:
-        if project == ops and failed:
+        if project == ops and (failed or permanent):
             # Without billing here the retry that should fix the others could not run.
             print(f"{project}: billing kept until the other projects are unlinked")
             continue
@@ -113,6 +114,7 @@ def stop_billing(cloud_event):
         except Exception as exc:  # noqa: BLE001 - one project's API error must not skip the rest
             if _is_permanent_error(exc):
                 print(f"ERROR: {project}: permanent billing unlink failure (not retrying): {exc}")
+                permanent.append(project)
                 continue
             # The trigger retries (RETRY_POLICY_RETRY). Projects already unlinked no-op on the next pass.
             print(f"{project}: billing unlink failed: {exc}")

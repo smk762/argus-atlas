@@ -54,7 +54,7 @@ except ImportError as exc:  # pragma: no cover
     raise ImportError("Server requires: pip install argus-atlas[server]") from exc
 
 import structlog
-from argus_cortex.server import WriteGuard, cross_site_refuse
+from argus_cortex.server import HostGuard, WriteGuard, cross_site_refuse
 from argus_cortex.service import DependencyCheck, install_health
 from pydantic import BaseModel, Field, field_validator
 
@@ -168,6 +168,12 @@ class TilesRequest(BaseModel):
     max_zoom: int | None = Field(default=None, ge=0)
 
 
+# The names the suite's own containers reach atlas by: its ``argus.peer`` name and its compose service name. No public
+# DNS record can hold a single-label name, so a rebound page can't carry one. Trusted for the Host check only: a page
+# served from one of them still can't write unless ARGUS_ATLAS_TRUSTED_HOSTS lists it.
+OWN_HOSTS = ("atlas", "argus-atlas")
+
+
 def create_app(
     cors: bool = False,
     cors_origins: list[str] | None = None,
@@ -186,6 +192,9 @@ def create_app(
 
     ``allow_bake=None`` reads ``$ARGUS_ATLAS_ALLOW_BAKE``; unset means read-only for
     baking and ``GET /health`` reports ``read_only: true``.
+
+    Every request, reads included, is a 403 ``untrusted Host`` unless its ``Host`` is an IP literal, ``localhost``,
+    ``atlas``, ``argus-atlas`` or in *trusted_hosts* (DNS rebinding).
     """
     from argus_cortex import settings
 
@@ -223,7 +232,10 @@ def create_app(
     # ARGUS_ATLAS_TRUSTED_HOSTS (rebinding). Origin-less callers (curl, the CLI) pass.
     origins = config.cors_origins(cors_origins)
     named = [o for o in origins if o != "*"]
-    app.add_middleware(WriteGuard, refuse=cross_site_refuse(named, trusted_hosts=config.trusted_hosts(trusted_hosts)))
+    hosts = config.trusted_hosts(trusted_hosts)
+    app.add_middleware(WriteGuard, refuse=cross_site_refuse(named, trusted_hosts=hosts))
+    # Reads too: a page on a DNS name rebound to this machine could otherwise read every job and its map.
+    app.add_middleware(HostGuard, trusted_hosts=(*hosts, *OWN_HOSTS))
 
     if cors:
         from fastapi.middleware.cors import CORSMiddleware

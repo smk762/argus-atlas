@@ -116,7 +116,7 @@ def cors_origins(override: list[str] | None = None) -> list[str]:
 
 
 def trusted_hosts(override: list[str] | None = None) -> list[str]:
-    """DNS names a same-host write may use. IP literals and ``localhost`` need no listing."""
+    """DNS names the server answers to, and a same-host write may use. IP literals and ``localhost`` need no listing."""
     if override is not None:
         return [h.strip() for h in override if h.strip()]
     raw = TRUSTED_HOSTS.get() or ""

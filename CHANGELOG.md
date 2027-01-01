@@ -4,6 +4,15 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 ## [Unreleased]
 
+### Security
+
+- **Breaking:** every request, `GET` and `/health` included, is refused with `403` `untrusted Host` unless its `Host`
+  is an IP address, `localhost`, `atlas`, `argus-atlas` or a name in `ARGUS_ATLAS_TRUSTED_HOSTS`. A web page that
+  pointed its own domain name at atlas (DNS rebinding) could read your jobs, their maps and place names.
+  **Migration:** if a browser, proxy, probe or another service reaches atlas by any other name (a machine name,
+  `host.docker.internal`, a generated container name), add that name to `ARGUS_ATLAS_TRUSTED_HOSTS`. `compose.yaml`
+  now passes it to the container; it didn't before.
+
 ## [0.7.1] - 2026-12-28
 
 ### Fixed

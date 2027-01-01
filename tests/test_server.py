@@ -706,3 +706,27 @@ def test_artifact_routes_do_not_follow_a_symlink_out_of_the_job(client: TestClie
         assert resp.status_code == 404, url
         assert "OUTSIDE" not in resp.text
     assert secret.read_text() == "OUTSIDE"
+
+
+_READS = ("/health", "/doctor", "/presets", "/inputs", "/jobs", "/jobs/x", "/jobs/x/archive", "/openapi.json")
+
+
+def test_a_rebound_host_reads_nothing(roots: dict[str, Path]) -> None:
+    """A page on a DNS name rebound to atlas carries that name as Host: every read is refused, not only writes."""
+    app = create_app(jobs_dir=roots["jobs"], dem_dir=roots["dem"], cors=True, trusted_hosts=["listed.example"])
+    client = TestClient(app)
+    for host in ("evil.example:8105", "atlas.evil.example", ""):
+        for path in _READS:
+            resp = client.get(path, headers={"Host": host, "Origin": "http://localhost:3000"})
+            assert (resp.status_code, resp.json()) == (403, {"detail": "untrusted Host"}), (host, path)
+            # CORS stays outermost, so a UI can read why it was refused.
+            assert resp.headers["access-control-allow-origin"] == "http://localhost:3000"
+    for host in ("127.0.0.1:1", "[::1]:1", "localhost", "atlas", "argus-atlas:1", "listed.example"):
+        assert client.get("/health", headers={"Host": host}).status_code == 200, host
+
+
+def test_its_own_name_is_trusted_for_reads_only(roots: dict[str, Path]) -> None:
+    client = TestClient(create_app(jobs_dir=roots["jobs"], dem_dir=roots["dem"]))
+    headers = {"Host": "atlas:8105", "Origin": "http://atlas:8105"}
+    refused = client.post("/controls", json={"dem": "x.tif", "bbox": [10, 45, 10.1, 45.1]}, headers=headers)
+    assert refused.status_code == 403 and "cross-site" in refused.json()["detail"]

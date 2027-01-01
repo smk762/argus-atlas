@@ -295,6 +295,8 @@ The three failures new users hit, and what to do:
 
 Port 8105, a peer of the other suite servers. CORS from `ARGUS_ATLAS_CORS_ORIGINS`, default `http://localhost:3000`. Write routes refuse a cross-site `Origin` that is not named there (`*` grants reads only) and a same-host write by DNS name unless the host is in `ARGUS_ATLAS_TRUSTED_HOSTS`.
 
+**Host names.** Every request, reads and `/health` included, is a `403` `untrusted Host` unless its `Host` is an IP address, `localhost`, `atlas`, `argus-atlas` or listed in `ARGUS_ATLAS_TRUSTED_HOSTS` (comma-separated names, no port). Otherwise a web page could point its own domain name at atlas (DNS rebinding) and read your jobs. List every other name callers use: a machine name, a reverse proxy's public name, `host.docker.internal`, a generated container name.
+
 | Method and path | Purpose |
 |---|---|
 | `GET /health` | the suite's `ServiceHealth` (argus-cortex): `status` (`ok`, or `degraded` when GDAL is missing; both HTTP 200), `service`, `version`, `started_at`, `wire` (`atlas_version`), `checks` (`gdal`, and `comfyui` where baking is allowed, which never degrades the service), `read_only`; plus atlas's own `commit`, `osm_allowed`, `delete_allowed` and `gdal` (the version). `?checks=0` skips the checks |
@@ -332,7 +334,7 @@ Progress events on the bake stream, in order: `controls`, `generate`, `georefere
 | `ARGUS_ATLAS_MODELS_DIR` | `/data/models` | Checkpoints and LoRAs, read-only, SHA256 recorded per job |
 | `ARGUS_ATLAS_WORKFLOW` | packaged template | API-format ComfyUI graph with `$placeholders` |
 | `ARGUS_ATLAS_CORS_ORIGINS` | `http://localhost:3000` | Browser origins that may read; named origins may also write |
-| `ARGUS_ATLAS_TRUSTED_HOSTS` | unset | DNS names a same-host write may use |
+| `ARGUS_ATLAS_TRUSTED_HOSTS` | unset | DNS names, besides `atlas` and `argus-atlas`, that the server answers to and a same-host write may use |
 
 **The `ARGUS_ATLAS_ALLOW_*` flags switch features on; they do not authenticate callers.** The API has no token check, so with `ARGUS_ATLAS_ALLOW_BAKE`, `ARGUS_ATLAS_ALLOW_OSM` or `ARGUS_ATLAS_ALLOW_DELETE` set, anyone who can reach the port can spend GPU time, query Overpass or delete jobs. A bare `argus-atlas serve` binds `127.0.0.1`; pass `--host` only when something in front of it controls access. Compose publishes the port on `127.0.0.1` (`ATLAS_BIND`) and runs the process on `0.0.0.0` inside the container.
 

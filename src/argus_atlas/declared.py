@@ -108,8 +108,9 @@ CORS_ORIGINS = _atlas(
 )
 TRUSTED_HOSTS = _atlas(
     "TRUSTED_HOSTS",
-    "DNS names this server is reached as, for a same-host write (comma-separated). IP literals and localhost need\n"
-    "no listing.",
+    "DNS names (no port) this server is reached by, comma-separated. A request under any other name is a 403, reads\n"
+    "included (DNS-rebinding guard). An IP, localhost, atlas and argus-atlas need no entry; a page served from atlas\n"
+    "itself (/docs) under atlas or argus-atlas needs one to write.",
     "ATLAS_TRUSTED_HOSTS",
     section=_SERVER,
 )

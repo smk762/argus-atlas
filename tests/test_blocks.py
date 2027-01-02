@@ -19,7 +19,7 @@ from argus_atlas.chunks import chunk_grids, chunk_job_id
 from argus_atlas.cli import app
 from argus_atlas.jobs import load_sidecar
 from argus_atlas.mercator import bbox_to_mercator, mercator_to_bbox, tile_bounds
-from argus_atlas.models import AtlasError, Recipe
+from argus_atlas.models import AtlasError, BBox, Recipe
 from argus_atlas.recipes import recipe_record
 from tests.conftest import requires_gdal
 from tests.fakebackend import FakeBackend
@@ -173,7 +173,8 @@ def test_block_inputs_are_fetched_once(tmp_path: Path, monkeypatch: pytest.Monke
         calls.append("dem")
         assert kwargs["cover"] is True
         out.write_bytes(b"tif")
-        out.with_suffix(".json").write_text(json.dumps({"bbox": box.as_text(), "snap": "outward"}))
+        manifest = {"bbox": box.as_text(), "snap": "outward", "source": kwargs["source"]}
+        out.with_suffix(".json").write_text(json.dumps(manifest))
 
     def fake_osm(box, out, layers, zoom, **kwargs):  # noqa: ANN001, ANN202
         calls.append("osm")
@@ -202,6 +203,42 @@ def test_block_inputs_are_fetched_once(tmp_path: Path, monkeypatch: pytest.Monke
     (tmp_path / "osm" / "forest.geojson").unlink()
     blocks.block_osm(bbox, tmp_path, ["water", "forest"], 13, url="x")  # a layer file gone: fetch again
     assert calls == ["dem", "osm", "osm", "osm", "osm"]
+
+
+def test_a_cached_dem_is_reused_only_for_its_source_and_its_gaps_only_when_allowed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from argus_atlas import blocks, dem
+    from argus_atlas.models import GdalCommand
+
+    bbox = BBox(west=10.1, south=45.1, east=11.9, north=45.9)  # two tiles wide
+    west, east = dem.tile_key(45, 10), dem.tile_key(45, 11)
+    coastal, full = tmp_path / "coastal", tmp_path / "full"  # coastal lacks the eastern tile
+    for source, keys in ((coastal, [west]), (full, [west, east])):
+        for key in keys:
+            (source / key).mkdir(parents=True)
+            (source / key / f"{key}.tif").write_bytes(b"cog")
+    warps: list[list[str]] = []
+
+    def warp(argv: list[str]) -> GdalCommand:
+        warps.append([str(a) for a in argv])
+        Path(argv[-1]).write_bytes(b"warp %d" % len(warps))
+        return GdalCommand(tool=str(argv[0]), argv=warps[-1])
+
+    monkeypatch.setattr(dem.gdal_ops, "require_gdal", lambda: None)
+    monkeypatch.setattr(dem, "_lattice", lambda location: (((10.0 if west in location else 11.0), 46.0), (0.01, 0.01)))
+    monkeypatch.setattr(dem.gdal_ops, "run", warp)
+    inputs = tmp_path / "inputs"
+
+    for _ in range(2):  # the second call reuses the first's raster, gap and all
+        blocks.block_dem(bbox, inputs, source=str(coastal), allow_missing=True)
+    assert len(warps) == 1
+    with pytest.raises(AtlasError, match=f"no DEM tile {east}"):  # the same gap, now not allowed
+        blocks.block_dem(bbox, inputs, source=str(coastal))
+    for _ in range(2):  # another source is fetched, then reused, with or without the flag
+        blocks.block_dem(bbox, inputs, source=str(full))
+    blocks.block_dem(bbox, inputs, source=str(full), allow_missing=True)
+    assert len(warps) == 2 and str(full) in " ".join(warps[1])
 
 
 def test_block_osm_does_not_treat_an_outside_file_as_a_layer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -342,7 +379,14 @@ def test_dem_matches_missing_or_unreadable_raster_is_a_mismatch(
     out = tmp_path / "dem.tif"
     out.write_bytes(b"tif")
     (tmp_path / "dem.json").write_text(
-        json.dumps({"bbox": bbox.as_text(), "snap": "outward", "output": {"path": "dem.tif", "sha256": "abc123"}}),
+        json.dumps(
+            {
+                "bbox": bbox.as_text(),
+                "snap": "outward",
+                "source": "x",
+                "output": {"path": "dem.tif", "sha256": "abc123"},
+            }
+        ),
         encoding="utf-8",
     )
 

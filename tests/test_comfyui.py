@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 from pathlib import Path
 
@@ -359,11 +360,28 @@ def test_same_job_id_bakes_upload_distinct_control_names(tmp_path: Path, control
 
 
 def test_identical_controls_reuse_content_addressed_upload_name(tmp_path: Path, controls: dict[str, Path]) -> None:
-    t1, t2 = FakeTransport(), FakeTransport()
-    req = BakeRequest(job_id="recipe-5-10-12", grid=GRID, params=PARAMS, controls=controls)
-    _backend(t1, tmp_path).generate(req, tmp_path / "a.png", lambda _m: None)
-    _backend(t2, tmp_path).generate(req, tmp_path / "b.png", lambda _m: None)
-    assert t1.uploads[0][0] == t2.uploads[0][0]
+    """The name is ``<job_id>-<digest of the bytes>-<kind>.png``: neither the file's path nor the job moves the digest."""
+    copies = tmp_path / "copies"
+    copies.mkdir()
+    copied = {kind: copies / f"renamed-{kind}.png" for kind in controls}
+    for kind, path in controls.items():
+        copied[kind].write_bytes(path.read_bytes())
+
+    def names(job_id: str, files: dict[str, Path]) -> list[str]:
+        transport = FakeTransport()
+        request = BakeRequest(job_id=job_id, grid=GRID, params=PARAMS, controls=files)
+        _backend(transport, tmp_path).generate(request, tmp_path / "out.png", lambda _m: None)
+        return [filename for filename, _fields in transport.uploads]
+
+    def expected(job_id: str) -> set[str]:
+        digests = {kind: hashlib.sha256(path.read_bytes()).hexdigest()[:12] for kind, path in controls.items()}
+        return {f"{job_id}-{digest}-{kind}.png" for kind, digest in digests.items()}
+
+    first = names("recipe-5-10-12", controls)
+    assert first and set(first) <= expected("recipe-5-10-12")
+    assert names("recipe-5-10-12", copied) == first
+    other = names("recipe-5-10-13", copied)
+    assert other == [name.replace("recipe-5-10-12-", "recipe-5-10-13-", 1) for name in first]
 
 
 def test_timeout_cancels_comfyui_prompt_before_releasing_lease(tmp_path: Path, controls: dict[str, Path]) -> None:

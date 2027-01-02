@@ -1,0 +1,5 @@
+# What the function needs. Cloud Build installs requirements.txt, which pins all of it with hashes. After a change here,
+# or to take newer releases, run in this directory (--upgrade for the latter):
+#   uv pip compile requirements.in -o requirements.txt --python-version 3.12 --python-platform linux --generate-hashes
+functions-framework>=3.8,<4
+google-api-python-client>=2.150,<3

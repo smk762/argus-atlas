@@ -170,6 +170,18 @@ def test_only_the_guarded_budget_pulls_the_switch(
     assert projects.updates == (["projects/bake"] if acts else [])
 
 
+def test_the_function_installs_only_pinned_and_hashed_packages() -> None:
+    """Cloud Build installs requirements.txt as it is, so a loose line there is whatever PyPI serves that day."""
+    function = _MAIN.parent
+    text = (function / "requirements.txt").read_text(encoding="utf-8")
+    entries = [e for e in re.sub(r"\\\n", " ", text).splitlines() if e.strip() and not e.lstrip().startswith("#")]
+    loose = [e for e in entries if not re.match(r"[\w.-]+==[\w.]+\s.*--hash=sha256:[0-9a-f]{64}", e)]
+    assert entries and not loose, loose
+    wanted = (function / "requirements.in").read_text(encoding="utf-8").splitlines()
+    names = {re.split(r"[<>=!~\[ ]", line, maxsplit=1)[0] for line in wanted if line and not line.startswith("#")}
+    assert names and names <= {e.split("==", 1)[0] for e in entries}
+
+
 def test_terraform_tells_the_switch_which_budget_it_guards() -> None:
     main = (_ROOT / "deploy" / "gcp" / "budget-guard" / "main.tf").read_text(encoding="utf-8")
     assert re.search(r"BUDGET_ID\s*=\s*basename\(google_billing_budget\.credit\.name\)", main)

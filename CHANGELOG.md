@@ -10,6 +10,8 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 ### Security
 
+- The budget kill switch's function (`deploy/gcp/budget-guard`) installs pinned, hash-checked packages. Edit
+  `requirements.in` and recompile `requirements.txt`; the next `terraform apply` redeploys the function.
 - **Breaking:** every request, `GET` and `/health` included, is refused with `403` `untrusted Host` unless its `Host`
   is an IP address, `localhost`, `atlas`, `argus-atlas` or a name in `ARGUS_ATLAS_TRUSTED_HOSTS`. A web page that
   pointed its own domain name at atlas (DNS rebinding) could read your jobs, their maps and place names.

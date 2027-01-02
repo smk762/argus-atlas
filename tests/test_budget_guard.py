@@ -170,6 +170,21 @@ def test_only_the_guarded_budget_pulls_the_switch(
     assert projects.updates == (["projects/bake"] if acts else [])
 
 
+def _normalized_requirement_names(lines: list[str]) -> set[str]:
+    return {
+        re.sub(r"[-_.]+", "-", re.split(r"[<>=!~\[ ]", line.strip(), maxsplit=1)[0]).lower()
+        for line in lines
+        if line.strip() and not line.lstrip().startswith(("#", "-"))
+    }
+
+
+def test_requirement_names_are_pep503_normalized() -> None:
+    assert _normalized_requirement_names(["Pillow", "python_dateutil>=2", "-c constraints.txt", "# comment"]) == {
+        "pillow",
+        "python-dateutil",
+    }
+
+
 def test_the_function_installs_only_pinned_and_hashed_packages() -> None:
     """Cloud Build installs requirements.txt as it is, so a loose line there is whatever PyPI serves that day."""
     function = _MAIN.parent
@@ -178,8 +193,8 @@ def test_the_function_installs_only_pinned_and_hashed_packages() -> None:
     loose = [e for e in entries if not re.match(r"[\w.-]+==[\w.]+\s.*--hash=sha256:[0-9a-f]{64}", e)]
     assert entries and not loose, loose
     wanted = (function / "requirements.in").read_text(encoding="utf-8").splitlines()
-    names = {re.split(r"[<>=!~\[ ]", line, maxsplit=1)[0] for line in wanted if line and not line.startswith("#")}
-    assert names and names <= {e.split("==", 1)[0] for e in entries}
+    names = _normalized_requirement_names(wanted)
+    assert names and names <= _normalized_requirement_names([e.split("==", 1)[0] for e in entries])
 
 
 def test_terraform_tells_the_switch_which_budget_it_guards() -> None:

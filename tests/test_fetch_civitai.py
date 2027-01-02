@@ -119,6 +119,30 @@ def test_a_failed_download_skips_to_the_next_model(
     assert "HTTP 403" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "exc",
+    [TimeoutError("timed out"), ConnectionResetError("connection reset"), OSError("disk full")],
+)
+def test_a_download_network_or_os_error_skips_to_the_next_model(
+    exc: Exception, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import sys
+
+    def download(url: str, dest: Path, token: object, expected: object) -> str:
+        if url.endswith("/1"):
+            raise exc
+        dest.write_bytes(b"lora")
+        return "ab" * 32
+
+    monkeypatch.setattr(script, "fetch_json", lambda url, token: _model(int(url.rsplit("/", 1)[1])))
+    monkeypatch.setattr(script, "download", download)
+    monkeypatch.setattr(sys, "argv", ["fetch", "--out", str(tmp_path), "1", "2"])
+    with pytest.raises(SystemExit, match="1 download"):
+        script.main()
+    assert list(tmp_path.rglob("*.civitai.json")) == [tmp_path / "loras/sdxl/cartography/model_2/m2.civitai.json"]
+    assert str(exc) in capsys.readouterr().err
+
+
 def test_a_metadata_network_error_continues_with_the_next_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

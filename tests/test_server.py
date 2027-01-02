@@ -536,6 +536,78 @@ def test_purge_refuses_a_job_that_is_baking(roots: dict[str, Path], monkeypatch:
     assert not (roots["jobs"] / "baking").exists()
 
 
+def test_a_client_gone_while_its_bake_is_queued_does_not_leave_the_job_busy(
+    roots: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every worker thread is taken by another bake, so this one is still queued when its client disconnects."""
+    import asyncio
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    import argus_atlas.bake
+
+    _seed_job(roots["jobs"], "queued")
+    monkeypatch.setattr(argus_atlas.bake, "run_bake", lambda *a, **k: None)
+    app = create_app(
+        jobs_dir=roots["jobs"],
+        dem_dir=roots["dem"],
+        models_dir=roots["models"],
+        allow_bake=True,
+        backend_factory=FakeBackend,
+    )
+    body = json.dumps({"job_id": "queued", "checkpoint": "c"}).encode()
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},  # what uvicorn declares: a disconnect cancels the response
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/bake/stream",
+        "raw_path": b"/bake/stream",
+        "root_path": "",
+        "query_string": b"",
+        "headers": [(b"host", b"localhost"), (b"content-type", b"application/json")],
+        "client": ("127.0.0.1", 50000),
+        "server": ("127.0.0.1", 8105),
+    }
+
+    async def post(*, hang_up: bool) -> int:
+        answered = asyncio.Event()
+        statuses: list[int] = []
+        sent = False
+
+        async def receive() -> dict:
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            await (answered.wait() if hang_up else asyncio.Event().wait())
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict) -> None:
+            if message["type"] == "http.response.start":
+                statuses.append(message["status"])
+                answered.set()
+
+        await asyncio.wait_for(app(dict(scope), receive, send), 10)
+        return statuses[0]
+
+    async def scenario() -> tuple[int, int]:
+        loop = asyncio.get_running_loop()
+        pool = ThreadPoolExecutor(max_workers=1)
+        loop.set_default_executor(pool)
+        free = threading.Event()
+        pool.submit(free.wait, 20)
+        try:
+            abandoned = await post(hang_up=True)
+        finally:
+            free.set()
+        await asyncio.wrap_future(pool.submit(lambda: None))  # queued behind the abandoned bake
+        return abandoned, await post(hang_up=False)
+
+    assert asyncio.run(scenario()) == (200, 200)  # a leaked claim answers the second with 409
+
+
 def test_an_unexpected_bake_failure_ends_the_stream_with_an_error_frame(
     roots: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -599,7 +599,10 @@ def create_app(
                     yield json.dumps(frame) + "\n"
             finally:
                 try:
-                    await worker  # work() swallows its own failures; never re-raise into a started body
+                    # Shielded: a disconnect cancels this await, and cancelling a bake still queued for a thread would
+                    # mean work() never runs and never releases the claim. It swallows its own failures, so nothing is
+                    # re-raised into a started body.
+                    await asyncio.shield(worker)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("server.bake_worker_failed", error=str(exc))
 

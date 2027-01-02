@@ -34,6 +34,7 @@ argus-ci's suite-rules catalogue (smk762/argus-ci#16) instead of a test here.
 | The ComfyUI transport follows a redirect to another origin | `test_comfyui::test_the_transport_follows_a_redirect_only_within_its_own_origin` |
 | A DEM HEAD follows a redirect to `file:` or `ftp:` | `test_dem::test_tile_exists_refuses_a_redirect_off_http` |
 | A seam re-run appends another copy of its commands | `test_chunks::test_a_seam_rerun_keeps_one_set_of_seam_commands` |
+| A job left busy after its bake's client disconnects, even while the bake is still queued | `test_server::test_a_client_gone_while_its_bake_is_queued_does_not_leave_the_job_busy` |
 | Purge outside the jobs root, or of a job that is baking | `test_server::test_purge_stays_inside_the_jobs_dir`, `::test_purge_refuses_a_job_that_is_baking` |
 | A route takes a filesystem path | `test_rules::test_no_route_accepts_a_field_nobody_has_reviewed_for_paths` (every body field and path param is listed), `::test_every_file_naming_field_is_held_to_its_root`, `test_server::test_controls_path_escape_is_400` |
 | A server route for `dem` | `test_dem::test_server_has_no_dem_route` |

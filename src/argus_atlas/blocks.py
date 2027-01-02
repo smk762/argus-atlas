@@ -303,7 +303,11 @@ def block_dem(
     max_tiles: int | None = None,
     log: LogSink | None = None,
 ) -> Path:
-    """``<inputs>/dem.tif`` covering *bbox*: reused while its manifest's box contains it and any recorded sha256 matches."""
+    """``<inputs>/dem.tif`` covering *bbox*, fetched only when the one there won't do.
+
+    Reused while its manifest names the same *source*, its box contains *bbox* and any recorded sha256 matches.
+    One with missing tiles filled as sea is reused only with *allow_missing*.
+    """
     from argus_atlas.dem import MAX_TILES, fetch_dem
 
     out = inputs / "dem.tif"
@@ -312,6 +316,8 @@ def block_dem(
         out.is_file()
         and previous
         and previous.get("snap") == "outward"
+        and previous.get("source") == source
+        and (allow_missing or not previous.get("missing"))
         and _covering(previous, bbox)
         and _dem_matches(out, previous)
     ):

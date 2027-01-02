@@ -17,6 +17,8 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 - A client that disconnects while its bake is still waiting for a worker no longer leaves the job busy (`409`) until the
   server restarts. The bake runs when its turn comes.
+- `argus-atlas chunks` fetches the DEM again when `--dem-source` changes, and when the cached one has missing tiles
+  filled as sea and `--allow-missing` isn't given. It used to reuse it silently.
 
 ## [0.7.1] - 2026-12-28
 

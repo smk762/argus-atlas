@@ -18,6 +18,7 @@ import pytest
 import yaml
 from pydantic import BaseModel
 
+from argus_atlas import config
 from argus_atlas.server import create_app
 from tests.conftest import TEST_BBOX, TEST_LONG_SIDE, requires_gdal
 from tests.fakebackend import FakeBackend
@@ -41,6 +42,24 @@ def test_no_gdal_wheel_or_rasterio_is_a_dependency() -> None:
     declared = list(project["dependencies"]) + [d for ds in project["optional-dependencies"].values() for d in ds]
     names = {re.split(r"[\[<>=!~ ;]", d, maxsplit=1)[0].lower() for d in declared}
     assert not names & BANNED_PACKAGES, sorted(names & BANNED_PACKAGES)
+
+
+# --- .env.example turns nothing on -------------------------------------------------------------------------------
+
+
+def test_the_example_env_file_switches_no_safety_flag_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Uncommented wholesale, .env.example leaves baking, the server's OSM fetch and purging off."""
+    text = (ROOT / ".env.example").read_text(encoding="utf-8")
+    shown = dict(re.findall(r"^#? ?(ARGUS_ATLAS_ALLOW_\w+)=(.*)$", text, flags=re.MULTILINE))
+    allowed = {
+        "ARGUS_ATLAS_ALLOW_BAKE": config.bake_allowed,
+        "ARGUS_ATLAS_ALLOW_OSM": config.osm_allowed,
+        "ARGUS_ATLAS_ALLOW_DELETE": config.delete_allowed,
+    }
+    assert set(shown) == set(allowed)  # a new flag needs a row here
+    for name, value in shown.items():
+        monkeypatch.setenv(name, value)
+    assert [name for name, is_on in allowed.items() if is_on()] == []
 
 
 # --- docs/ has no machine names, host paths, LAN addresses or emails -------------------------------------------

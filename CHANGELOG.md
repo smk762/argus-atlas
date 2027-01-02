@@ -4,6 +4,10 @@ All notable changes to `argus-atlas` are recorded here. The format follows Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- `.env.example` shows the bake, OSM and delete switches as `0`, so uncommenting the whole file turns nothing on.
+
 ### Security
 
 - **Breaking:** every request, `GET` and `/health` included, is refused with `403` `untrusted Host` unless its `Host`

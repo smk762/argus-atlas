@@ -354,7 +354,7 @@ def main() -> None:
             print(f"{mid}: {exc}", file=sys.stderr)
             failed.append(mid)
             continue
-        except urllib.error.URLError as exc:  # HTTPError included
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:  # HTTPError included
             hint = " (region-blocked: run this somewhere else and rsync)" if getattr(exc, "code", None) == 451 else ""
             print(f"{mid}: download failed: {exc}{hint}", file=sys.stderr)
             failed.append(mid)

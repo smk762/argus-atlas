@@ -116,13 +116,14 @@ TRUSTED_HOSTS = _atlas(
 )
 
 # ── Safety posture ───────────────────────────────────────────────────
+# The examples are off, so uncommenting .env.example wholesale turns nothing on.
 ALLOW_BAKE = _atlas(
     "ALLOW_BAKE",
     "Live baking is OFF unless this is 1/true/yes/on. Unset, `argus-atlas bake` refuses (exit 3) and\n"
     "POST /bake/stream returns 403, while controls, tiles and every stored-job GET keep working: the same demo-safe\n"
     "default as forge and proof (argus-halo#7). GET /health echoes it as `read_only`.",
     "ATLAS_ALLOW_BAKE",
-    example="1",
+    example="0",
     section=_SAFETY,
 )
 ALLOW_OSM = _atlas(
@@ -130,7 +131,7 @@ ALLOW_OSM = _atlas(
     "POST /osm (the server fetching from Overpass) is off unless this is set too. The `osm` and `dem` CLI commands\n"
     "need no flag.",
     "ATLAS_ALLOW_OSM",
-    example="1",
+    example="0",
     section=_SAFETY,
 )
 ALLOW_DELETE = _atlas(
@@ -139,7 +140,7 @@ ALLOW_DELETE = _atlas(
     "dev-mode tool for clearing QA leftovers; nothing else (not DEVMODE) turns it on. GET /health echoes it as\n"
     "`delete_allowed`.",
     "ATLAS_ALLOW_DELETE",
-    example="1",
+    example="0",
     section=_SAFETY,
 )
 

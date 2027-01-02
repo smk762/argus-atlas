@@ -221,9 +221,10 @@ def test_permanent_project_error_does_not_trigger_retry_loop(
     monkeypatch.setenv("GUARDED_PROJECTS", "missing,bake,ops")
     monkeypatch.setenv("OPS_PROJECT", "ops")
     guard.stop_billing(_Event(25))
-    assert projects.updates == ["projects/bake", "projects/ops"]
+    assert projects.updates == ["projects/bake"]
     out = capsys.readouterr().out
     assert "ERROR: missing: permanent billing unlink failure" in out
+    assert "ops: billing kept until the other projects are unlinked" in out
 
 
 @pytest.mark.parametrize("status", [429, 503])
